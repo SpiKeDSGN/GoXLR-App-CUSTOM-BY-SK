@@ -95,6 +95,7 @@ pub async fn spawn_http_server(
             .service(streamdeck_search)
             .service(streamdeck_disconnect)
             .service(streamdeck_settings)
+            .service(studio_open_classic)
             .default_service(web::to(default))
     })
     .bind((settings.bind_address.clone(), settings.port));
@@ -588,6 +589,21 @@ async fn default(req: HttpRequest) -> HttpResponse {
         req.path()
     };
     let path_part = &path[1..path.len()];
+
+    // Studio files can be overridden from a folder on disk, so the interface can be updated
+    // without recompiling: <config dir>/studio/ (on Windows %APPDATA%\GoXLR-on-Linux\GoXLR-Utility\config\studio)
+    if let Some(relative) = path_part.strip_prefix("studio/")
+        && let Some(file) = find_studio_override(relative)
+    {
+        if let Ok(contents) = fs::read(&file) {
+            let mime_type = MimeGuess::from_path(&file).first_or_octet_stream();
+            let mut builder = HttpResponse::Ok();
+            builder.insert_header(ContentType(mime_type));
+            builder.insert_header(("Cache-Control", "no-store"));
+            return builder.body(contents);
+        }
+    }
+
     let file = WEB_CONTENT.get_file(path_part);
     if let Some(file) = file {
         let mime_type = MimeGuess::from_path(path).first_or_octet_stream();
@@ -596,6 +612,38 @@ async fn default(req: HttpRequest) -> HttpResponse {
         builder.body(file.contents())
     } else {
         HttpResponse::NotFound().finish()
+    }
+}
+
+/// Returns the path of a Studio file in the override folder, if it exists.
+fn find_studio_override(relative: &str) -> Option<PathBuf> {
+    let relative = PathBuf::from(relative);
+    if relative
+        .components()
+        .any(|part| !matches!(part, Component::Normal(_)))
+    {
+        // Only plain file names / sub folders, never '..' or absolute paths
+        return None;
+    }
+    let base = directories::ProjectDirs::from("org", "GoXLR-on-Linux", "GoXLR-Utility")?
+        .config_dir()
+        .join("studio");
+    let file = base.join(relative);
+    if file.is_file() { Some(file) } else { None }
+}
+
+/// Opens the classic interface in the default browser (used by the Studio 'Classica' button, so
+/// the app window keeps showing the Studio interface).
+#[post("/api/studio/open-classic")]
+async fn studio_open_classic(req: HttpRequest) -> HttpResponse {
+    let host = req.connection_info().host().to_string();
+    let url = format!("http://{}/", host);
+    match open::that(&url) {
+        Ok(()) => HttpResponse::Ok().json(DaemonResponse::Ok),
+        Err(e) => {
+            warn!("Unable to open the classic UI: {}", e);
+            HttpResponse::InternalServerError().body(e.to_string())
+        }
     }
 }
 
