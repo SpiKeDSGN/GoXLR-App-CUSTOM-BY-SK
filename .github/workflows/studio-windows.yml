@@ -1,0 +1,71 @@
+name: Studio - Windows Installer
+on: [ workflow_dispatch ]
+
+jobs:
+  build_windows:
+    name: "Build Windows x64 Installer"
+    runs-on: windows-latest
+    steps:
+      - name: "Check out GoXLR Utility"
+        uses: actions/checkout@v4
+        with:
+          path: goxlr-utility
+
+      - name: "Check out GoXLR Utility UI"
+        uses: actions/checkout@v4
+        with:
+          repository: goxlr-on-linux/goxlr-utility-ui-wrapper-app
+          path: goxlr-utility-ui
+
+      - name: "Point App Window to Studio UI"
+        shell: pwsh
+        run: |
+          $file = "goxlr-utility-ui/src-tauri/src/main.rs"
+          $src = Get-Content $file -Raw
+          Set-Content -Path $file -NoNewline -Value $src.Replace('format!("http://{}/", host)', 'format!("http://{}/studio/", host)')
+
+      - name: "Install Rust"
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: "Loading Cache"
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            goxlr-utility/target
+          key: studio-windows-${{ hashFiles('goxlr-utility/Cargo.lock', 'goxlr-utility/daemon/Cargo.toml') }}
+          restore-keys: studio-windows-
+
+      - name: "Build Utility"
+        run: "cargo build --manifest-path=goxlr-utility/Cargo.toml --release --all-features"
+
+      - name: "Build UI"
+        run: "cargo build --manifest-path=goxlr-utility-ui/src-tauri/Cargo.toml --target-dir=goxlr-utility/target --release"
+
+      - name: Install NSIS
+        uses: repolevedavaj/install-nsis@v1.0.3
+        with:
+          nsis-version: '3.11'
+
+      - name: "Prepare NSIS files"
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "$env:GITHUB_WORKSPACE/NSIS_Plugins/x86-unicode" | Out-Null
+          Invoke-WebRequest -Uri "https://github.com/tauri-apps/nsis-tauri-utils/releases/download/nsis_tauri_utils-v0.1.1/nsis_tauri_utils.dll" -OutFile "$env:GITHUB_WORKSPACE/NSIS_Plugins/x86-unicode/nsis_tauri_utils.dll"
+          Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile "goxlr-utility/ci/nsis/MicrosoftEdgeWebview2Setup.exe"
+          Invoke-WebRequest -Uri "https://aka.ms/vs/17/release/vc_redist.x64.exe" -OutFile "goxlr-utility/ci/nsis/vc_redist.exe"
+
+      - name: "Build NSIS Package"
+        uses: joncloud/makensis-action@publish
+        with:
+          additional-plugin-paths: ${{ github.workspace }}/NSIS_Plugins
+          script-file: goxlr-utility/ci/nsis/goxlr-utility.nsi
+          arguments: "/DPRODUCT_VERSION=1.2.4-studio"
+
+      - name: "Upload Installer"
+        uses: actions/upload-artifact@v4
+        with:
+          name: goxlr-utility-studio-installer
+          path: ./goxlr-utility/ci/Output/*.exe

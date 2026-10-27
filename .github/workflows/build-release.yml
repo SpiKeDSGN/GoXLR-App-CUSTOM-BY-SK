@@ -44,6 +44,14 @@ jobs:
           repository: goxlr-on-linux/goxlr-utility-ui-wrapper-app
           path: goxlr-utility-ui
 
+      # Studio edition: make the app window open the new /studio/ interface
+      - name: "Point App Window to Studio UI"
+        shell: pwsh
+        run: |
+          $file = "goxlr-utility-ui/src-tauri/src/main.rs"
+          $src = Get-Content $file -Raw
+          Set-Content -Path $file -NoNewline -Value $src.Replace('format!("http://{}/", host)', 'format!("http://{}/studio/", host)')
+
       - name: "Install Rust"
         uses: dtolnay/rust-toolchain@stable
 
