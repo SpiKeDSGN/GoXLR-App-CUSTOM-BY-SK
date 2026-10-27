@@ -27,15 +27,15 @@ jobs:
       - name: "Install Rust"
         uses: dtolnay/rust-toolchain@stable
 
-      - name: "Loading Cache"
-        uses: actions/cache@v4
+      - name: "Restore Cache"
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry/index/
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
             goxlr-utility/target
-          key: studio-windows-${{ hashFiles('goxlr-utility/Cargo.lock', 'goxlr-utility/daemon/Cargo.toml') }}
+          key: studio-windows-${{ github.run_id }}
           restore-keys: studio-windows-
 
       - name: "Build Utility"
@@ -44,10 +44,39 @@ jobs:
       - name: "Build UI"
         run: "cargo build --manifest-path=goxlr-utility-ui/src-tauri/Cargo.toml --target-dir=goxlr-utility/target --release"
 
-      - name: Install NSIS
-        uses: repolevedavaj/install-nsis@v1.0.3
+      # Save the compiled output even if a later step fails, so a re-run is quick
+      - name: "Save Cache"
+        if: always()
+        uses: actions/cache/save@v4
         with:
-          nsis-version: '3.11'
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            goxlr-utility/target
+          key: studio-windows-${{ github.run_id }}
+
+      - name: "Upload Binaries"
+        uses: actions/upload-artifact@v4
+        with:
+          name: goxlr-utility-studio-binaries
+          path: |
+            goxlr-utility/target/release/goxlr-daemon.exe
+            goxlr-utility/target/release/goxlr-client.exe
+            goxlr-utility/target/release/goxlr-client-quiet.exe
+            goxlr-utility/target/release/goxlr-defaults.exe
+            goxlr-utility/target/release/goxlr-launcher.exe
+            goxlr-utility/target/release/goxlr-utility-ui.exe
+            goxlr-utility/target/release/SAAPI64.dll
+            goxlr-utility/target/release/nvdaControllerClient64.dll
+
+      - name: "Install NSIS"
+        shell: pwsh
+        run: |
+          $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          if (-not (Test-Path $nsis)) { choco install nsis -y --no-progress }
+          if (-not (Test-Path $nsis)) { throw "NSIS not found after install" }
+          & $nsis /VERSION
 
       - name: "Prepare NSIS files"
         shell: pwsh
@@ -58,11 +87,12 @@ jobs:
           Invoke-WebRequest -Uri "https://aka.ms/vs/17/release/vc_redist.x64.exe" -OutFile "goxlr-utility/ci/nsis/vc_redist.exe"
 
       - name: "Build NSIS Package"
-        uses: joncloud/makensis-action@publish
-        with:
-          additional-plugin-paths: ${{ github.workspace }}/NSIS_Plugins
-          script-file: goxlr-utility/ci/nsis/goxlr-utility.nsi
-          arguments: "/DPRODUCT_VERSION=1.2.4-studio"
+        shell: pwsh
+        run: |
+          $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          $plugins = "$env:GITHUB_WORKSPACE\NSIS_Plugins\x86-unicode"
+          & $nsis "/X!addplugindir /x86-unicode `"$plugins`"" "/DPRODUCT_VERSION=1.2.4-studio" "goxlr-utility\ci\nsis\goxlr-utility.nsi"
+          if ($LASTEXITCODE -ne 0) { throw "makensis failed" }
 
       - name: "Upload Installer"
         uses: actions/upload-artifact@v4
