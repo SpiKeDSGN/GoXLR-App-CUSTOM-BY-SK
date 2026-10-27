@@ -31,6 +31,10 @@
           <svg viewBox="0 0 24 24"><path d="M6 4v16M12 4v16M18 4v16" /><rect x="3.5" y="13" width="5" height="3" rx="1.5"/><rect x="9.5" y="7" width="5" height="3" rx="1.5"/><rect x="15.5" y="11" width="5" height="3" rx="1.5"/></svg>
           <span>Mixer</span>
         </button>
+        <button class="rail-btn" data-tab="mic" role="tab" title="Microfono" aria-label="Microfono">
+          <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></svg>
+          <span>Microfono</span>
+        </button>
         <button class="rail-btn" data-tab="routing" role="tab" title="Routing" aria-label="Routing">
           <svg viewBox="0 0 24 24"><circle cx="5" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><circle cx="19" cy="12" r="2"/><path d="M7 6c6 0 5 6 10 6M7 18c6 0 5-6 10-6"/></svg>
           <span>Routing</span>
@@ -43,9 +47,13 @@
           <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7.5 9.5h2M11 9.5h2M14.5 9.5h2M7.5 13.5h2M11 13.5h2M14.5 13.5h2"/></svg>
           <span>Stream Deck</span>
         </button>
-        <button class="rail-btn" data-tab="colours" role="tab" title="Colori" aria-label="Colori">
+        <button class="rail-btn" data-tab="lights" role="tab" title="Illuminazione" aria-label="Illuminazione">
+          <svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.5 1.1 1.3 1.1 2.2h5c0-.9.4-1.7 1.1-2.2A6 6 0 0 0 12 3Z"/></svg>
+          <span>Luci</span>
+        </button>
+        <button class="rail-btn" data-tab="colours" role="tab" title="Tema" aria-label="Tema">
           <svg viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 1 0 0 17c1.4 0 2-1 1.6-2.1-.5-1.3.3-2.4 1.7-2.4H18a2.5 2.5 0 0 0 2.5-2.5A8.5 8.5 0 0 0 12 3.5Z"/><circle cx="8" cy="11" r="1.1" fill="currentColor"/><circle cx="11" cy="7.6" r="1.1" fill="currentColor"/><circle cx="15.5" cy="8.4" r="1.1" fill="currentColor"/></svg>
-          <span>Colori</span>
+          <span>Tema</span>
         </button>
       </div>
 
@@ -85,6 +93,132 @@
 
         <h2 class="sub">Tutti i canali</h2>
         <div class="glass panel channels" id="channels"></div>
+      </section>
+
+      <!-- MICROPHONE -->
+      <section class="view" id="view-mic" role="tabpanel" aria-label="Microfono">
+        <div class="view-head">
+          <h1>Microfono</h1>
+          <p>Le modifiche si sentono subito. Salvale nel profilo microfono per ritrovarle al prossimo avvio.</p>
+        </div>
+
+        <div class="glass panel mic-bar">
+          <label class="field mic-profile-field">
+            <span>Profilo microfono</span>
+            <select id="micProfile"></select>
+          </label>
+          <div class="mic-bar-actions">
+            <button class="btn primary" id="micSave" type="button">Salva nel profilo</button>
+            <button class="btn ghost" id="micSaveAsToggle" type="button">Salva come nuovo…</button>
+          </div>
+          <form class="save-as" id="micSaveAs" hidden>
+            <input type="text" id="micSaveAsName" placeholder="Nome del nuovo profilo" autocomplete="off" maxlength="60" aria-label="Nome del nuovo profilo microfono">
+            <button class="btn primary" type="submit">Crea</button>
+          </form>
+        </div>
+
+        <div class="mic-grid">
+          <div class="glass panel">
+            <h2>Ingresso</h2>
+            <div class="segmented" id="micType" role="radiogroup" aria-label="Tipo di microfono">
+              <button type="button" data-type="Dynamic" role="radio">Dinamico</button>
+              <button type="button" data-type="Condenser" role="radio">Condensatore 48V</button>
+              <button type="button" data-type="Jack" role="radio">Jack</button>
+            </div>
+            <label class="range-field">
+              <span>Guadagno <output id="micGainOut"></output></span>
+              <input type="range" id="micGain" min="0" max="72" step="1">
+            </label>
+            <div class="meter" aria-label="Livello del microfono">
+              <div class="meter-fill" id="micMeter"></div>
+              <div class="meter-gate" id="micMeterGate" title="Soglia del gate"></div>
+            </div>
+            <div class="meter-scale"><span>-72 dB</span><span id="micLevelOut">—</span><span>0 dB</span></div>
+          </div>
+
+          <div class="glass panel">
+            <h2>Altro</h2>
+            <label class="range-field">
+              <span>De-esser <output id="deessOut"></output></span>
+              <input type="range" id="deess" min="0" max="100" step="1">
+            </label>
+            <label class="range-field">
+              <span>Volume del bleep <output id="bleepOut"></output></span>
+              <input type="range" id="bleep" min="-36" max="0" step="1">
+            </label>
+          </div>
+        </div>
+
+        <div class="glass panel eq-panel">
+          <div class="panel-head">
+            <h2>Equalizzatore</h2>
+            <button class="btn ghost" id="eqReset" type="button">Azzera guadagni</button>
+          </div>
+          <svg class="eq-graph" id="eqGraph" role="img" aria-label="Curva dell'equalizzatore"></svg>
+          <div class="eq-bands" id="eqBands"></div>
+        </div>
+
+        <div class="two-col">
+          <div class="glass panel">
+            <div class="panel-head">
+              <h2>Gate</h2>
+              <input type="checkbox" class="switch" id="gateOn" aria-label="Attiva gate">
+            </div>
+            <label class="range-field"><span>Soglia <output id="gateThresholdOut"></output></span><input type="range" id="gateThreshold" min="-59" max="0" step="1"></label>
+            <label class="range-field"><span>Attenuazione <output id="gateAttenOut"></output></span><input type="range" id="gateAtten" min="0" max="100" step="1"></label>
+            <label class="range-field"><span>Attacco <output id="gateAttackOut"></output></span><input type="range" id="gateAttack" min="0" max="45" step="1"></label>
+            <label class="range-field"><span>Rilascio <output id="gateReleaseOut"></output></span><input type="range" id="gateRelease" min="0" max="45" step="1"></label>
+          </div>
+          <div class="glass panel">
+            <h2>Compressore</h2>
+            <label class="range-field"><span>Soglia <output id="compThresholdOut"></output></span><input type="range" id="compThreshold" min="-40" max="0" step="1"></label>
+            <label class="range-field"><span>Rapporto <output id="compRatioOut"></output></span><input type="range" id="compRatio" min="0" max="14" step="1"></label>
+            <label class="range-field"><span>Attacco <output id="compAttackOut"></output></span><input type="range" id="compAttack" min="0" max="19" step="1"></label>
+            <label class="range-field"><span>Rilascio <output id="compReleaseOut"></output></span><input type="range" id="compRelease" min="0" max="19" step="1"></label>
+            <label class="range-field"><span>Guadagno in uscita <output id="compMakeupOut"></output></span><input type="range" id="compMakeup" min="-6" max="24" step="1"></label>
+          </div>
+        </div>
+      </section>
+
+      <!-- LIGHTING -->
+      <section class="view" id="view-lights" role="tabpanel" aria-label="Illuminazione">
+        <div class="view-head">
+          <h1>Illuminazione</h1>
+          <p>I colori cambiano subito sul GoXLR. Salva il profilo per mantenerli.</p>
+        </div>
+        <div class="glass panel mic-bar">
+          <div class="colour-grid wide">
+            <label class="colour-field"><input type="color" id="lGlobal"><span>Colore globale</span></label>
+            <label class="colour-field"><input type="color" id="lAccent"><span>Accento</span></label>
+          </div>
+          <div class="mic-bar-actions">
+            <button class="btn ghost" id="lightsSync" type="button">Usa i colori del tema</button>
+            <button class="btn primary" id="lightsSave" type="button">Salva profilo</button>
+          </div>
+        </div>
+
+        <div class="glass panel" id="animationPanel" hidden>
+          <h2>Animazione</h2>
+          <div class="chips" id="animMode"></div>
+          <div class="field-row">
+            <label class="range-field grow"><span>Intensità 1 <output id="animMod1Out"></output></span><input type="range" id="animMod1" min="0" max="100" step="1"></label>
+            <label class="range-field grow"><span>Intensità 2 <output id="animMod2Out"></output></span><input type="range" id="animMod2" min="0" max="100" step="1"></label>
+          </div>
+          <div class="chips small" id="animWaterfall"></div>
+        </div>
+
+        <div class="glass panel">
+          <div class="panel-head">
+            <h2>Fader</h2>
+            <label class="inline-toggle"><input type="checkbox" class="switch" id="lLinkFaders"><span>Stessi colori su tutti</span></label>
+          </div>
+          <div class="fader-lights" id="faderLights"></div>
+        </div>
+
+        <div class="glass panel">
+          <h2>Pulsanti</h2>
+          <div class="button-lights" id="buttonLights"></div>
+        </div>
       </section>
 
       <!-- ROUTING -->
@@ -189,8 +323,8 @@
       <!-- COLOURS -->
       <section class="view" id="view-colours" role="tabpanel" aria-label="Colori">
         <div class="view-head">
-          <h1>Colori</h1>
-          <p>Personalizza l'aspetto di questa interfaccia e le luci del tuo GoXLR.</p>
+          <h1>Tema</h1>
+          <p>Colori e trasparenze di questa interfaccia. Le luci del GoXLR sono nella sezione Luci.</p>
         </div>
 
         <div class="two-col">
@@ -220,23 +354,6 @@
             </label>
           </div>
 
-          <div class="glass panel">
-            <div class="panel-head">
-              <h2>Luci del GoXLR</h2>
-              <button class="btn ghost" id="lightsSync" type="button">Usa colori del tema</button>
-            </div>
-            <div class="colour-grid">
-              <label class="colour-field"><input type="color" id="lGlobal"><span>Globale</span></label>
-              <label class="colour-field"><input type="color" id="lAccent"><span>Accento</span></label>
-            </div>
-            <h3 class="sub small">Fader</h3>
-            <div class="fader-lights" id="faderLights"></div>
-            <label class="toggle-row">
-              <span><strong>Stessi colori su tutti i fader</strong><small>Modifica il fader A e copia sugli altri</small></span>
-              <input type="checkbox" class="switch" id="lLinkFaders">
-            </label>
-            <p class="hint">I colori vengono applicati subito al dispositivo. Ricordati di salvare il profilo per mantenerli.</p>
-          </div>
         </div>
       </section>
     </main>

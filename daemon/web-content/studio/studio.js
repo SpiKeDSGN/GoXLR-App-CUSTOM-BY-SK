@@ -161,6 +161,7 @@
     renderRouting();
     renderProfiles();
     renderLights();
+    renderMic();
     renderSerials();
   }
 
@@ -497,8 +498,345 @@
   bindTheme("tGlass", "glass", true); bindTheme("tBlur", "blur", true); bindTheme("tGlow", "glow", true);
   $("#themeReset").addEventListener("click", () => { theme = { ...THEME_DEFAULT }; applyTheme(); toast("Tema ripristinato"); });
 
-  // ------------------------------------------------------------------ GoXLR lights
+  // ------------------------------------------------------------------ Microphone
+  const MINI_EQ = [
+    { key: "Equalizer90Hz", label: "90 Hz", min: 30, max: 90 },
+    { key: "Equalizer250Hz", label: "250 Hz", min: 100, max: 300 },
+    { key: "Equalizer500Hz", label: "500 Hz", min: 310, max: 800 },
+    { key: "Equalizer1KHz", label: "1 kHz", min: 800, max: 2500 },
+    { key: "Equalizer3KHz", label: "3 kHz", min: 2600, max: 5000 },
+    { key: "Equalizer8KHz", label: "8 kHz", min: 5100, max: 18000 },
+  ];
+  const GATE_TIMES = [
+    ...Array.from({ length: 20 }, (_, i) => (i + 1) * 10),
+    ...Array.from({ length: 16 }, (_, i) => 250 + i * 50),
+    ...Array.from({ length: 10 }, (_, i) => 1100 + i * 100),
+  ];
+  const COMP_RATIOS = ["1:1", "1.1:1", "1.2:1", "1.4:1", "1.6:1", "1.8:1", "2:1", "2.5:1", "3.2:1", "4:1", "5.6:1", "8:1", "16:1", "32:1", "64:1"];
+  const COMP_ATTACK = [0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 18, 20, 23, 26, 30, 35, 40];
+  const COMP_RELEASE = [0, 15, 25, 35, 45, 55, 65, 75, 85, 100, 115, 140, 170, 230, 340, 680, 1000, 1500, 2000, 3000];
+  const fmtMs = (ms) => (ms >= 1000 ? `${(ms / 1000).toFixed(ms % 1000 ? 1 : 0)} s` : `${ms} ms`);
+  const fmtHz = (hz) => (hz >= 1000 ? `${(hz / 1000).toFixed(hz % 1000 ? 1 : 0)} kHz` : `${Math.round(hz)} Hz`);
+  const signed = (v, unit = " dB") => `${v > 0 ? "+" : ""}${v}${unit}`;
+  const micStatus = () => mixer()?.mic_status;
+
+  // A control = range input bound to a status getter, a label formatter and a command builder
+  const micControls = [
+    { id: "micGain", get: (m) => m.mic_status.mic_gains[m.mic_status.mic_type], fmt: (v) => `${v} dB`,
+      cmd: (v, m) => ({ SetMicrophoneGain: [m.mic_status.mic_type, v] }),
+      set: (m, v) => { m.mic_status.mic_gains[m.mic_status.mic_type] = v; } },
+    { id: "deess", get: (m) => m.levels.deess, fmt: (v) => `${v}%`, cmd: (v) => ({ SetDeeser: [v] }), set: (m, v) => { m.levels.deess = v; } },
+    { id: "bleep", get: (m) => m.levels.bleep, fmt: (v) => `${v} dB`, cmd: (v) => ({ SetSwearButtonVolume: [v] }), set: (m, v) => { m.levels.bleep = v; } },
+    { id: "gateThreshold", get: (m) => m.mic_status.noise_gate.threshold, fmt: (v) => `${v} dB`, cmd: (v) => ({ SetGateThreshold: [v] }), set: (m, v) => { m.mic_status.noise_gate.threshold = v; } },
+    { id: "gateAtten", get: (m) => m.mic_status.noise_gate.attenuation, fmt: (v) => `${v}%`, cmd: (v) => ({ SetGateAttenuation: [v] }), set: (m, v) => { m.mic_status.noise_gate.attenuation = v; } },
+    { id: "gateAttack", get: (m) => m.mic_status.noise_gate.attack, fmt: (v) => fmtMs(GATE_TIMES[v]), cmd: (v) => ({ SetGateAttack: [v] }), set: (m, v) => { m.mic_status.noise_gate.attack = v; } },
+    { id: "gateRelease", get: (m) => m.mic_status.noise_gate.release, fmt: (v) => fmtMs(GATE_TIMES[v]), cmd: (v) => ({ SetGateRelease: [v] }), set: (m, v) => { m.mic_status.noise_gate.release = v; } },
+    { id: "compThreshold", get: (m) => m.mic_status.compressor.threshold, fmt: (v) => `${v} dB`, cmd: (v) => ({ SetCompressorThreshold: [v] }), set: (m, v) => { m.mic_status.compressor.threshold = v; } },
+    { id: "compRatio", get: (m) => m.mic_status.compressor.ratio, fmt: (v) => COMP_RATIOS[v], cmd: (v) => ({ SetCompressorRatio: [v] }), set: (m, v) => { m.mic_status.compressor.ratio = v; } },
+    { id: "compAttack", get: (m) => m.mic_status.compressor.attack, fmt: (v) => fmtMs(COMP_ATTACK[v]), cmd: (v) => ({ SetCompressorAttack: [v] }), set: (m, v) => { m.mic_status.compressor.attack = v; } },
+    { id: "compRelease", get: (m) => m.mic_status.compressor.release, fmt: (v) => fmtMs(COMP_RELEASE[v]), cmd: (v) => ({ SetCompressorReleaseTime: [v] }), set: (m, v) => { m.mic_status.compressor.release = v; } },
+    { id: "compMakeup", get: (m) => m.mic_status.compressor.makeup_gain, fmt: (v) => signed(v), cmd: (v) => ({ SetCompressorMakeupGain: [v] }), set: (m, v) => { m.mic_status.compressor.makeup_gain = v; } },
+  ];
+
+  function setRangeFill(el) {
+    el.style.setProperty("--p", `${((el.value - el.min) / (el.max - el.min)) * 100}%`);
+  }
+
+  function bindMicControls() {
+    for (const c of micControls) {
+      const el = $("#" + c.id);
+      const send = throttle((v) => { const m = mixer(); if (m) command(c.cmd(v, m)).catch(() => {}); }, 70);
+      el.addEventListener("input", () => {
+        const m = mixer(); if (!m) return;
+        const v = Number(el.value);
+        c.set(m, v);
+        $("#" + c.id + "Out").textContent = c.fmt(v);
+        setRangeFill(el);
+        if (c.id === "gateThreshold") renderMeterGate();
+        send(v);
+      });
+    }
+
+    $$("#micType button").forEach((b) => b.addEventListener("click", () => {
+      const m = mixer(); if (!m) return;
+      m.mic_status.mic_type = b.dataset.type;
+      renderMic();
+      command({ SetMicrophoneType: [b.dataset.type] }).catch(() => {});
+    }));
+
+    $("#gateOn").addEventListener("change", (e) => {
+      const m = mixer(); if (!m) return;
+      m.mic_status.noise_gate.enabled = e.target.checked;
+      command({ SetGateActive: [e.target.checked] }).catch(() => {});
+    });
+
+    // Mic profiles
+    $("#micProfile").addEventListener("change", (e) => {
+      const name = e.target.value;
+      command({ LoadMicProfile: [name, true] }).then(() => toast(`Profilo microfono "${name}" caricato`)).catch(() => {});
+    });
+    $("#micSave").addEventListener("click", () => {
+      const m = mixer(); if (!m) return;
+      command({ SaveMicProfile: [] }).then(() => toast(`Salvato nel profilo "${m.mic_profile_name}"`)).catch(() => {});
+    });
+    $("#micSaveAsToggle").addEventListener("click", () => {
+      const form = $("#micSaveAs");
+      form.hidden = !form.hidden;
+      if (!form.hidden) $("#micSaveAsName").focus();
+    });
+    $("#micSaveAs").addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const name = $("#micSaveAsName").value.trim();
+      if (!name) { toast("Scrivi un nome per il nuovo profilo", true); return; }
+      if (/[\\/:*?"<>|]/.test(name)) { toast("Il nome non può contenere \\ / : * ? \" < > |", true); return; }
+      command({ SaveMicProfileAs: [name] }).then(() => {
+        toast(`Profilo microfono "${name}" creato`);
+        $("#micSaveAs").hidden = true;
+        $("#micSaveAsName").value = "";
+        if (DEMO) { status.files.mic_profiles.push(name); mixer().mic_profile_name = name; renderMic(); }
+      }).catch(() => {});
+    });
+
+    $("#eqReset").addEventListener("click", () => {
+      const m = mixer(); if (!m) return;
+      MINI_EQ.forEach((b) => { m.mic_status.equaliser_mini.gain[b.key] = 0; command({ SetEqMiniGain: [b.key, 0] }).catch(() => {}); });
+      renderEq();
+      toast("Guadagni dell'equalizzatore azzerati");
+    });
+  }
+
+  function renderMic() {
+    const m = mixer(); if (!m || !m.mic_status) return;
+    const active = document.activeElement;
+    for (const c of micControls) {
+      const el = $("#" + c.id);
+      const v = c.get(m);
+      if (v === undefined) continue;
+      if (active !== el) el.value = v;
+      $("#" + c.id + "Out").textContent = c.fmt(Number(el.value));
+      setRangeFill(el);
+    }
+    $$("#micType button").forEach((b) => {
+      const on = b.dataset.type === m.mic_status.mic_type;
+      b.classList.toggle("is-active", on);
+      b.setAttribute("aria-checked", on);
+    });
+    $("#gateOn").checked = !!m.mic_status.noise_gate.enabled;
+
+    const sel = $("#micProfile");
+    const list = (status.files?.mic_profiles || []).slice().sort((a, b) => a.localeCompare(b));
+    const sig = list.join("|");
+    if (sel.dataset.sig !== sig) {
+      sel.innerHTML = list.map((p) => `<option value="${esc(p)}">${esc(p)}</option>`).join("");
+      sel.dataset.sig = sig;
+    }
+    if (active !== sel) sel.value = m.mic_profile_name;
+    renderMeterGate();
+    renderEq();
+  }
+
+  // ---- Equaliser (Mini, 6 bands) with a draggable response curve
+  // The graph uses real pixel sizes (no stretching), updated from the element size on each render
+  let EQ_W = 1000, EQ_H = 240;
+  const EQ_PAD = 22, F_MIN = 20, F_MAX = 20000, G_MAX = 9;
+  const fx = (f) => (Math.log10(f / F_MIN) / Math.log10(F_MAX / F_MIN)) * EQ_W;
+  const xf = (x) => F_MIN * Math.pow(F_MAX / F_MIN, x / EQ_W);
+  const gy = (g) => EQ_H / 2 - (g / (G_MAX + 1)) * (EQ_H / 2 - EQ_PAD);
+  const yg = (y) => ((EQ_H / 2 - y) / (EQ_H / 2 - EQ_PAD)) * (G_MAX + 1);
+
+  function buildEq() {
+    $("#eqBands").innerHTML = MINI_EQ.map((b) => `
+      <div class="eq-band" data-band="${b.key}">
+        <strong>${b.label}</strong>
+        <div class="eq-val"><span>Guadagno</span><output data-gain-out></output></div>
+        <input type="range" min="-9" max="9" step="1" data-gain aria-label="Guadagno ${b.label}">
+        <label class="eq-val"><span>Frequenza (Hz)</span></label>
+        <input type="number" min="${b.min}" max="${b.max}" step="1" data-freq aria-label="Frequenza ${b.label}">
+      </div>`).join("");
+
+    const sendGain = {}, sendFreq = {};
+    MINI_EQ.forEach((b) => {
+      sendGain[b.key] = throttle((v) => command({ SetEqMiniGain: [b.key, v] }).catch(() => {}), 70);
+      sendFreq[b.key] = throttle((v) => command({ SetEqMiniFreq: [b.key, v] }).catch(() => {}), 120);
+    });
+
+    $$(".eq-band").forEach((el) => {
+      const band = MINI_EQ.find((b) => b.key === el.dataset.band);
+      $("[data-gain]", el).addEventListener("input", (e) => {
+        const m = mixer(); if (!m) return;
+        const v = Number(e.target.value);
+        m.mic_status.equaliser_mini.gain[band.key] = v;
+        renderEq(); sendGain[band.key](v);
+      });
+      $("[data-freq]", el).addEventListener("change", (e) => {
+        const m = mixer(); if (!m) return;
+        const v = Math.min(band.max, Math.max(band.min, Number(e.target.value) || band.min));
+        e.target.value = v;
+        m.mic_status.equaliser_mini.frequency[band.key] = v;
+        renderEq(); sendFreq[band.key](v);
+      });
+    });
+
+    // Dragging the nodes on the graph: vertical = gain, horizontal = frequency (within the band range)
+    const svg = $("#eqGraph");
+    let dragging = null;
+    const toSvg = (ev) => {
+      const r = svg.getBoundingClientRect();
+      return { x: ((ev.clientX - r.left) / r.width) * EQ_W, y: ((ev.clientY - r.top) / r.height) * EQ_H };
+    };
+    svg.addEventListener("pointerdown", (ev) => {
+      const node = ev.target.closest("[data-node]");
+      if (!node) return;
+      dragging = MINI_EQ.find((b) => b.key === node.dataset.node);
+      svg.setPointerCapture(ev.pointerId);
+      ev.preventDefault();
+    });
+    svg.addEventListener("pointermove", (ev) => {
+      if (!dragging) return;
+      const m = mixer(); if (!m) return;
+      const p = toSvg(ev);
+      const gain = Math.round(Math.max(-9, Math.min(9, yg(p.y))));
+      const freq = Math.round(Math.max(dragging.min, Math.min(dragging.max, xf(p.x))));
+      const eq = m.mic_status.equaliser_mini;
+      if (eq.gain[dragging.key] !== gain) { eq.gain[dragging.key] = gain; sendGain[dragging.key](gain); }
+      if (Math.round(eq.frequency[dragging.key]) !== freq) { eq.frequency[dragging.key] = freq; sendFreq[dragging.key](freq); }
+      renderEq(dragging.key);
+    });
+    const stop = () => { dragging = null; renderEq(); };
+    svg.addEventListener("pointerup", stop);
+    svg.addEventListener("pointercancel", stop);
+  }
+
+  // Approximate response of a peaking filter, summed over the bands (good enough for a visual)
+  function eqResponse(eq, f) {
+    let total = 0;
+    for (const b of MINI_EQ) {
+      const g = eq.gain[b.key] || 0;
+      if (!g) continue;
+      const f0 = eq.frequency[b.key] || b.min;
+      const octaves = Math.log2(f / f0);
+      total += g * Math.exp(-(octaves * octaves) / (2 * 0.55 * 0.55));
+    }
+    return Math.max(-G_MAX - 1, Math.min(G_MAX + 1, total));
+  }
+
+  function renderEq(activeKey) {
+    const m = mixer(); if (!m || !m.mic_status) return;
+    const eq = m.mic_status.equaliser_mini;
+    const svg = $("#eqGraph");
+    const box = svg.getBoundingClientRect();
+    if (box.width > 0) { EQ_W = Math.round(box.width); EQ_H = Math.round(box.height); }
+    svg.setAttribute("viewBox", `0 0 ${EQ_W} ${EQ_H}`);
+
+    const freqs = [50, 100, 200, 500, 1000, 2000, 5000, 10000];
+    let grid = `<g class="grid">`;
+    for (const f of freqs) grid += `<line x1="${fx(f)}" y1="0" x2="${fx(f)}" y2="${EQ_H}"/><text x="${fx(f) + 4}" y="${EQ_H - 6}">${fmtHz(f)}</text>`;
+    for (const g of [-9, -6, -3, 3, 6, 9]) grid += `<line x1="0" y1="${gy(g)}" x2="${EQ_W}" y2="${gy(g)}"/>`;
+    grid += `<line class="zero" x1="0" y1="${gy(0)}" x2="${EQ_W}" y2="${gy(0)}"/>`;
+    grid += `<text x="6" y="${gy(9) - 4}">+9 dB</text><text x="6" y="${gy(-9) + 14}">-9 dB</text></g>`;
+
+    let path = "";
+    for (let x = 0; x <= EQ_W; x += 4) path += `${x === 0 ? "M" : "L"}${x},${gy(eqResponse(eq, xf(x))).toFixed(1)}`;
+    const area = `${path}L${EQ_W},${gy(0)}L0,${gy(0)}Z`;
+
+    let nodes = "";
+    for (const b of MINI_EQ) {
+      const x = fx(eq.frequency[b.key] || b.min), y = gy(eq.gain[b.key] || 0);
+      nodes += `<g data-node="${b.key}"><circle class="node-hit" cx="${x}" cy="${y}" r="26"/>` +
+        `<circle class="node${activeKey === b.key ? " active" : ""}" cx="${x}" cy="${y}" r="9"/>` +
+        `<text class="node-label" x="${x}" y="${y - 16}">${signed(eq.gain[b.key] || 0, "")}</text></g>`;
+    }
+    svg.innerHTML = `${grid}<path class="area" d="${area}"/><path class="curve" d="${path}"/>${nodes}`;
+
+    const active = document.activeElement;
+    $$(".eq-band").forEach((el) => {
+      const key = el.dataset.band;
+      const g = eq.gain[key] || 0;
+      const gain = $("[data-gain]", el), freq = $("[data-freq]", el);
+      if (active !== gain) gain.value = g;
+      setRangeFill(gain);
+      if (active !== freq) freq.value = Math.round(eq.frequency[key] || 0);
+      $("[data-gain-out]", el).textContent = signed(g);
+    });
+  }
+
+  window.addEventListener("resize", throttle(() => renderEq(), 100));
+
+  // ---- Live mic level
+  let meterTimer = null;
+  let meterBusy = false;
+  function renderMeterGate() {
+    const m = mixer(); if (!m || !m.mic_status) return;
+    const t = m.mic_status.noise_gate.threshold;
+    $("#micMeterGate").style.left = `${((t + 72.2) / 72.2) * 100}%`;
+  }
+  async function pollMeter() {
+    if (meterBusy || !serial) return;
+    meterBusy = true;
+    try {
+      let db;
+      if (DEMO) db = -38 + Math.sin(Date.now() / 300) * 14 + Math.random() * 6;
+      else {
+        const res = await request({ GetMicLevel: serial });
+        db = res && res.MicLevel;
+      }
+      if (typeof db === "number") {
+        $("#micMeter").style.width = `${Math.max(0, Math.min(100, ((db + 72.2) / 72.2) * 100))}%`;
+        $("#micLevelOut").textContent = `${db.toFixed(1)} dB`;
+      }
+    } catch { /* device busy or disconnected */ }
+    meterBusy = false;
+  }
+  function setMeter(on) {
+    clearInterval(meterTimer);
+    meterTimer = on ? setInterval(pollMeter, 100) : null;
+  }
+
+  // ------------------------------------------------------------------ Lighting
+  const ANIM_MODES = [
+    ["RetroRainbow", "Arcobaleno retrò"], ["RainbowDark", "Arcobaleno scuro"], ["RainbowBright", "Arcobaleno chiaro"],
+    ["Simple", "Semplice"], ["Ripple", "Onda"], ["None", "Nessuna"],
+  ];
+  const WATERFALL = [["Down", "Cascata giù"], ["Up", "Cascata su"], ["Off", "Cascata spenta"]];
+  const FADER_STYLES = [["TwoColour", "Due colori"], ["Gradient", "Sfumato"], ["Meter", "Livello"], ["GradientMeter", "Sfumato + livello"]];
+  const OFF_STYLES = [["Dimmed", "Attenuato"], ["Colour2", "Colore spento"], ["DimmedColour2", "Colore spento attenuato"]];
+  const MINI_BUTTONS = ["Fader1Mute", "Fader2Mute", "Fader3Mute", "Fader4Mute", "Bleep", "Cough"];
+  const BUTTON_LABEL = {
+    Fader1Mute: "Mute fader A", Fader2Mute: "Mute fader B", Fader3Mute: "Mute fader C", Fader4Mute: "Mute fader D",
+    Bleep: "Bleep", Cough: "Mute microfono", EffectSelect1: "Preset 1", EffectSelect2: "Preset 2", EffectSelect3: "Preset 3",
+    EffectSelect4: "Preset 4", EffectSelect5: "Preset 5", EffectSelect6: "Preset 6", EffectFx: "FX", EffectMegaphone: "Megafono",
+    EffectRobot: "Robot", EffectHardTune: "HardTune", SamplerSelectA: "Sampler A", SamplerSelectB: "Sampler B",
+    SamplerSelectC: "Sampler C", SamplerTopLeft: "Sample alto sx", SamplerTopRight: "Sample alto dx",
+    SamplerBottomLeft: "Sample basso sx", SamplerBottomRight: "Sample basso dx", SamplerClear: "Cancella sample",
+  };
+  const options = (list) => list.map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
+  let lightsSig = "";
+
   function buildLights() {
+    const m = mixer(); if (!m || !m.lighting) return;
+    const isMini = m.hardware.device_type === "Mini";
+    const buttons = Object.keys(m.lighting.buttons || {}).filter((b) => !isMini || MINI_BUTTONS.includes(b));
+    const rank = (x) => { const i = MINI_BUTTONS.indexOf(x); return i < 0 ? 100 : i; };
+    buttons.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+    const sig = buttons.join("|") + m.lighting.animation?.supported;
+    if (sig === lightsSig) return;
+    lightsSig = sig;
+
+    // Animation
+    const anim = m.lighting.animation;
+    $("#animationPanel").hidden = !anim?.supported;
+    $("#animMode").innerHTML = ANIM_MODES.map(([v, l]) => `<button type="button" data-mode="${v}">${l}</button>`).join("");
+    $("#animWaterfall").innerHTML = WATERFALL.map(([v, l]) => `<button type="button" data-dir="${v}">${l}</button>`).join("");
+    $$("#animMode button").forEach((b) => b.addEventListener("click", () => {
+      const m = mixer(); m.lighting.animation.mode = b.dataset.mode; renderLights();
+      command({ SetAnimationMode: [b.dataset.mode] }).catch(() => {});
+    }));
+    $$("#animWaterfall button").forEach((b) => b.addEventListener("click", () => {
+      const m = mixer(); m.lighting.animation.waterfall_direction = b.dataset.dir; renderLights();
+      command({ SetAnimationWaterfall: [b.dataset.dir] }).catch(() => {});
+    }));
+
+    // Faders
     $("#faderLights").innerHTML = FADERS.map((f) => `
       <div class="fader-light" data-fader="${f}">
         <div class="bar"></div>
@@ -506,31 +844,72 @@
           <input type="color" data-part="top" aria-label="Fader ${f} colore alto">
           <input type="color" data-part="bottom" aria-label="Fader ${f} colore basso">
         </div>
+        <select data-style aria-label="Stile fader ${f}">${options(FADER_STYLES)}</select>
         <small>Fader ${f}</small>
       </div>`).join("");
-
     const sendFader = {};
-    FADERS.forEach((f) => {
-      sendFader[f] = throttle((top, bottom) => command({ SetFaderColours: [f, raw(top), raw(bottom)] }).catch(() => {}), 120);
-    });
-    const sendAll = throttle((top, bottom) => command({ SetAllFaderColours: [raw(top), raw(bottom)] }).catch(() => {}), 120);
-
+    FADERS.forEach((f) => { sendFader[f] = throttle((t, b) => command({ SetFaderColours: [f, raw(t), raw(b)] }).catch(() => {}), 120); });
+    const sendAll = throttle((t, b) => command({ SetAllFaderColours: [raw(t), raw(b)] }).catch(() => {}), 120);
     $$(".fader-light").forEach((el) => {
       const f = el.dataset.fader;
       $$("input", el).forEach((input) => input.addEventListener("input", () => {
-        const top = $("[data-part=top]", el).value;
-        const bottom = $("[data-part=bottom]", el).value;
         const m = mixer(); if (!m) return;
-        const targets = $("#lLinkFaders").checked ? FADERS : [f];
-        targets.forEach((t) => {
-          const c = m.lighting.faders[t].colours;
-          c.colour_one = raw(top); c.colour_two = raw(bottom);
-        });
+        const top = $("[data-part=top]", el).value, bottom = $("[data-part=bottom]", el).value;
+        const linked = $("#lLinkFaders").checked;
+        (linked ? FADERS : [f]).forEach((t) => { const c = m.lighting.faders[t].colours; c.colour_one = raw(top); c.colour_two = raw(bottom); });
         renderLights(); renderFaders();
-        if ($("#lLinkFaders").checked) sendAll(top, bottom); else sendFader[f](top, bottom);
+        if (linked) sendAll(top, bottom); else sendFader[f](top, bottom);
       }));
+      $("[data-style]", el).addEventListener("change", (e) => {
+        const m = mixer(); if (!m) return;
+        const linked = $("#lLinkFaders").checked;
+        (linked ? FADERS : [f]).forEach((t) => { m.lighting.faders[t].style = e.target.value; });
+        renderLights();
+        command(linked ? { SetAllFaderDisplayStyle: [e.target.value] } : { SetFaderDisplayStyle: [f, e.target.value] }).catch(() => {});
+      });
+    });
+
+    // Buttons
+    $("#buttonLights").innerHTML = buttons.map((b) => `
+      <div class="button-light" data-button="${b}">
+        <div class="keys"><span class="key" title="Acceso"></span><span class="key off" title="Spento"></span></div>
+        <small>${BUTTON_LABEL[b] || b}</small>
+        <div class="pair">
+          <label><input type="color" data-part="on">Acceso</label>
+          <label><input type="color" data-part="off">Spento</label>
+        </div>
+        <select data-off aria-label="Stile spento ${BUTTON_LABEL[b] || b}">${options(OFF_STYLES)}</select>
+      </div>`).join("");
+    $$(".button-light").forEach((el) => {
+      const b = el.dataset.button;
+      const send = throttle((on, off) => command({ SetButtonColours: [b, raw(on), raw(off)] }).catch(() => {}), 120);
+      $$("input", el).forEach((input) => input.addEventListener("input", () => {
+        const m = mixer(); if (!m) return;
+        const on = $("[data-part=on]", el).value, off = $("[data-part=off]", el).value;
+        const c = m.lighting.buttons[b].colours; c.colour_one = raw(on); c.colour_two = raw(off);
+        renderLights(); send(on, off);
+      }));
+      $("[data-off]", el).addEventListener("change", (e) => {
+        const m = mixer(); if (!m) return;
+        m.lighting.buttons[b].off_style = e.target.value;
+        renderLights();
+        command({ SetButtonOffStyle: [b, e.target.value] }).catch(() => {});
+      });
     });
   }
+
+  const sendAnimMod = {
+    1: throttle((v) => command({ SetAnimationMod1: [v] }).catch(() => {}), 100),
+    2: throttle((v) => command({ SetAnimationMod2: [v] }).catch(() => {}), 100),
+  };
+  [1, 2].forEach((n) => $(`#animMod${n}`).addEventListener("input", (e) => {
+    const m = mixer(); if (!m) return;
+    const v = Number(e.target.value);
+    m.lighting.animation[`mod${n}`] = v;
+    $(`#animMod${n}Out`).textContent = `${v}%`;
+    setRangeFill(e.target);
+    sendAnimMod[n](v);
+  }));
 
   const sendGlobal = throttle((c) => command({ SetGlobalColour: [raw(c)] }).catch(() => {}), 150);
   const sendAccent = throttle((c) => command({ SetSimpleColour: ["Accent", raw(c)] }).catch(() => {}), 150);
@@ -541,21 +920,55 @@
       .then(() => command({ SetSimpleColour: ["Accent", raw(theme.accent)] }))
       .then(() => toast("Colori del tema applicati al GoXLR")).catch(() => {});
   });
+  $("#lightsSave").addEventListener("click", () => {
+    const m = mixer(); if (!m) return;
+    command({ SaveProfile: [] }).then(() => toast(`Luci salvate nel profilo "${m.profile_name}"`)).catch(() => {});
+  });
 
   function renderLights() {
     const m = mixer(); if (!m || !m.lighting) return;
+    buildLights();
     const active = document.activeElement;
     const g = m.lighting.simple?.Global?.colour_one;
     const a = m.lighting.simple?.Accent?.colour_one;
     if (g && active !== $("#lGlobal")) $("#lGlobal").value = hex(g);
     if (a && active !== $("#lAccent")) $("#lAccent").value = hex(a);
+
+    const anim = m.lighting.animation;
+    if (anim?.supported) {
+      $$("#animMode button").forEach((b) => b.classList.toggle("is-active", b.dataset.mode === anim.mode));
+      $$("#animWaterfall button").forEach((b) => b.classList.toggle("is-active", b.dataset.dir === anim.waterfall_direction));
+      [1, 2].forEach((n) => {
+        const el = $(`#animMod${n}`);
+        if (active !== el) el.value = anim[`mod${n}`];
+        $(`#animMod${n}Out`).textContent = `${el.value}%`;
+        setRangeFill(el);
+      });
+    }
+
     $$(".fader-light").forEach((el) => {
-      const c = m.lighting.faders?.[el.dataset.fader]?.colours; if (!c) return;
-      const top = $("[data-part=top]", el), bottom = $("[data-part=bottom]", el);
+      const fl = m.lighting.faders?.[el.dataset.fader]; if (!fl) return;
+      const c = fl.colours;
+      const top = $("[data-part=top]", el), bottom = $("[data-part=bottom]", el), style = $("[data-style]", el);
       if (active !== top) top.value = hex(c.colour_one);
       if (active !== bottom) bottom.value = hex(c.colour_two);
+      if (active !== style) style.value = fl.style;
       $(".bar", el).style.setProperty("--c-top", hex(c.colour_one));
       $(".bar", el).style.setProperty("--c-bot", hex(c.colour_two));
+    });
+
+    $$(".button-light").forEach((el) => {
+      const bl = m.lighting.buttons?.[el.dataset.button]; if (!bl) return;
+      const on = $("[data-part=on]", el), off = $("[data-part=off]", el), st = $("[data-off]", el);
+      if (active !== on) on.value = hex(bl.colours.colour_one);
+      if (active !== off) off.value = hex(bl.colours.colour_two);
+      if (active !== st) st.value = bl.off_style;
+      el.style.setProperty("--c-on", hex(bl.colours.colour_one));
+      // What the 'off' state looks like, depending on the style
+      const offColour = bl.off_style === "Dimmed" ? `color-mix(in srgb, ${hex(bl.colours.colour_one)} 25%, #000)`
+        : bl.off_style === "DimmedColour2" ? `color-mix(in srgb, ${hex(bl.colours.colour_two)} 30%, #000)`
+          : hex(bl.colours.colour_two);
+      el.style.setProperty("--c-off", offColour);
     });
   }
 
@@ -569,6 +982,7 @@
     $$(".view").forEach((v) => v.classList.toggle("is-active", v.id === `view-${name}`));
     store.set("studio-tab", name);
     if (name === "streamdeck") pollStreamDeck();
+    setMeter(name === "mic");
   }
   $$(".rail-btn[data-tab]").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
   $$("[data-tab-jump]").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tabJump)));
@@ -585,14 +999,28 @@
       files: { profiles: ["Default", "Streaming", "Gaming notte", "Podcast", "Solo musica"], mic_profiles: ["DEFAULT", "SM7B Broadcast", "Voce calda"] },
       mixers: {
         S220202153DI7: {
-          hardware: { device_type: "Full", serial_number: "S220202153DI7" },
+          hardware: { device_type: "Mini", serial_number: "S220202153DI7" },
           profile_name: "Streaming", mic_profile_name: "SM7B Broadcast",
           fader_status: { A: fader("Mic"), B: fader("Game"), C: fader("Chat", "MutedToX"), D: fader("Music") },
-          levels: { volumes },
+          levels: { volumes, deess: 35, bleep: -20 },
           router,
+          mic_status: {
+            mic_type: "Dynamic",
+            mic_gains: { Dynamic: 52, Condenser: 30, Jack: 20 },
+            equaliser_mini: {
+              gain: { Equalizer90Hz: -3, Equalizer250Hz: -1, Equalizer500Hz: 0, Equalizer1KHz: 1, Equalizer3KHz: 4, Equalizer8KHz: 2 },
+              frequency: { Equalizer90Hz: 90, Equalizer250Hz: 250, Equalizer500Hz: 500, Equalizer1KHz: 1000, Equalizer3KHz: 3000, Equalizer8KHz: 8000 },
+            },
+            noise_gate: { threshold: -42, attack: 1, release: 21, enabled: true, attenuation: 80 },
+            compressor: { threshold: -18, ratio: 9, attack: 4, release: 13, makeup_gain: 6 },
+          },
           lighting: {
+            animation: { supported: true, mode: "None", mod1: 40, mod2: 60, waterfall_direction: "Down" },
             simple: { Global: { colour_one: "FF4FA3" }, Accent: { colour_one: "2F9FBF" } },
             faders: { A: colours("FF4FA3", "6A1B9A"), B: colours("2F9FBF", "0B3D4F"), C: colours("FFAB3D", "A3341F"), D: colours("3EE0A1", "2A62D6") },
+            buttons: Object.fromEntries([["Fader1Mute", "FF4FA3", "3A0D24"], ["Fader2Mute", "2F9FBF", "0B2A33"], ["Fader3Mute", "FFAB3D", "3A2108"],
+              ["Fader4Mute", "3EE0A1", "0A3324"], ["Bleep", "FFFFFF", "333333"], ["Cough", "FF3B3B", "3A0B0B"]]
+              .map(([k, a, b], i) => [k, { off_style: ["Dimmed", "Colour2", "DimmedColour2"][i % 3], colours: { colour_one: a, colour_two: b } }])),
           },
         },
       },
@@ -607,6 +1035,7 @@
     if (name === "SetFaderMuteState") m.fader_status[args[0]].mute_state = args[1];
     if (name === "SetGlobalColour") m.lighting.simple.Global.colour_one = args[0];
     if (name === "SetSimpleColour") m.lighting.simple[args[0]].colour_one = args[1];
+    if (name === "SetMicrophoneType") m.mic_status.mic_type = args[0];
   }
   let demoSd = {
     status: "Searching", url: "ws://127.0.0.1:6805/?GOXLRApp", last_error: null, connected_since: null,
@@ -640,6 +1069,8 @@
   });
 
   // ------------------------------------------------------------------ Boot
+  bindMicControls();
+  buildEq();
   applyTheme();
   const params = new URLSearchParams(location.search);
   showTab(params.get("tab") || store.get("studio-tab", "mixer"));
