@@ -209,5 +209,6 @@ fn get_util_url(state: &DaemonState) -> String {
         host.clone_from(&state.http_settings.bind_address);
     }
 
-    format!("http://{}:{}/", host, state.http_settings.port)
+    // Open the new 'Studio' interface by default (the classic UI is still available at '/')
+    format!("http://{}:{}/studio/", host, state.http_settings.port)
 }

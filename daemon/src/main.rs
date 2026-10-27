@@ -37,6 +37,7 @@ use crate::servers::http_server::spawn_http_server;
 use crate::servers::ipc_server::{bind_socket, spawn_ipc_server};
 use crate::settings::SettingsHandle;
 use crate::shutdown::Shutdown;
+use crate::streamdeck::{create_streamdeck_handle, spawn_streamdeck_service};
 use crate::tts::spawn_tts_service;
 
 mod audio;
@@ -52,6 +53,7 @@ mod profile;
 mod servers;
 mod settings;
 mod shutdown;
+mod streamdeck;
 mod tray;
 mod tts;
 
@@ -348,6 +350,16 @@ async fn run_utility() -> Result<()> {
     ));
 
     // Run the HTTP Server (if enabled)..
+    // Stream Deck bridge (lets the official TC-Helicon GoXLR Stream Deck plugin talk to the Utility)
+    let (streamdeck_handle, streamdeck_rx) = create_streamdeck_handle();
+    let streamdeck_task = tokio::spawn(spawn_streamdeck_service(
+        streamdeck_handle.clone(),
+        streamdeck_rx,
+        usb_tx.clone(),
+        broadcast_tx.clone(),
+        shutdown.clone(),
+    ));
+
     let mut http_server: Result<Option<ServerHandle>> = Ok(None);
     if http_settings.enabled {
         // Spawn a oneshot channel for managing the HTTP Server
@@ -361,6 +373,7 @@ async fn run_utility() -> Result<()> {
             broadcast_tx.clone(),
             http_settings.clone(),
             file_paths.clone(),
+            streamdeck_handle.clone(),
         ));
         http_server = httpd_rx.await?;
         if let Err(e) = http_server {
@@ -424,7 +437,8 @@ async fn run_utility() -> Result<()> {
             file_handle,
             tts_handle,
             event_handle,
-            platform_handle
+            platform_handle,
+            streamdeck_task
         );
     } else {
         let _ = join!(
@@ -433,7 +447,8 @@ async fn run_utility() -> Result<()> {
             file_handle,
             tts_handle,
             event_handle,
-            platform_handle
+            platform_handle,
+            streamdeck_task
         );
     }
     Ok(())
