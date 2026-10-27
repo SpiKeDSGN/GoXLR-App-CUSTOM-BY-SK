@@ -24,6 +24,14 @@ jobs:
           $src = Get-Content $file -Raw
           Set-Content -Path $file -NoNewline -Value $src.Replace('format!("http://{}/", host)', 'format!("http://{}/studio/", host)')
 
+      - name: "Brand App Window (name and icons)"
+        shell: pwsh
+        run: |
+          $conf = "goxlr-utility-ui/src-tauri/tauri.conf.json"
+          $json = Get-Content $conf -Raw
+          Set-Content -Path $conf -NoNewline -Value $json.Replace('"title": "GoXLR Utility"', '"title": "GoXLR App | CUSTOM BY SK"')
+          Copy-Item -Force goxlr-utility/ci/studio-branding/* goxlr-utility-ui/src-tauri/icons/
+
       - name: "Install Rust"
         uses: dtolnay/rust-toolchain@stable
 
