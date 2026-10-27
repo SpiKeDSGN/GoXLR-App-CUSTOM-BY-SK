@@ -625,6 +625,20 @@
     return demoSd;
   }
 
+  // ------------------------------------------------------------------ Classic UI
+  // Open the classic interface in the default browser, so the app window keeps showing Studio.
+  $(".rail-foot").addEventListener("click", async (ev) => {
+    if (DEMO) return;
+    ev.preventDefault();
+    try {
+      const res = await fetch("/api/studio/open-classic", { method: "POST" });
+      if (!res.ok) throw new Error();
+      toast("Interfaccia classica aperta nel browser");
+    } catch {
+      location.href = "/";
+    }
+  });
+
   // ------------------------------------------------------------------ Boot
   applyTheme();
   const params = new URLSearchParams(location.search);
