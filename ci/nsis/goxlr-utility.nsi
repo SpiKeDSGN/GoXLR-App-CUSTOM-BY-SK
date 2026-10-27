@@ -67,7 +67,7 @@ FunctionEnd
 !system 'mkdir "../Output/"'
 
 ; -- UI End
-Name "${PRODUCT_NAME} ${PRODUCT_VERSION}"
+Name "GoXLR App | CUSTOM BY SK ${PRODUCT_VERSION}"
 OutFile "../Output/goxlr-utility-${PRODUCT_VERSION}.exe"
 InstallDir "$PROGRAMFILES64\GoXLR Utility"
 RequestExecutionLevel admin
@@ -218,8 +218,7 @@ Function PerformActions
     !insertmacro INSTALLOPTIONS_WRITE "post-install.ini" "Field 2" "State" $AutoStartReg
 
     USE_APP:
-        StrCmp $UseAppRegSet 1 0 END
-        !insertmacro INSTALLOPTIONS_WRITE "post-install.ini" "Field 3" "State" $UseAppReg
+        ; Studio edition: the app window is always pre-selected
 
     END:
     !insertmacro INSTALLOPTIONS_DISPLAY "post-install.ini"
@@ -370,7 +369,9 @@ Section "MainSection" SEC01
 
     SetShellVarContext all
     CreateDirectory "$SMPROGRAMS\$StartMenuFolder"
-    CreateShortCut "$SMPROGRAMS\$StartMenuFolder\GoXLR Utility.lnk" "$INSTDIR\goxlr-launcher.exe"
+    ; Studio edition: branded shortcut (the old one is removed)
+    Delete "$SMPROGRAMS\$StartMenuFolder\GoXLR Utility.lnk"
+    CreateShortCut "$SMPROGRAMS\$StartMenuFolder\GoXLR App - CUSTOM BY SK.lnk" "$INSTDIR\goxlr-launcher.exe"
 
     StrCmp $AUTO_START 0 AUTO_START_OFF
         ; Switch to Current User..
