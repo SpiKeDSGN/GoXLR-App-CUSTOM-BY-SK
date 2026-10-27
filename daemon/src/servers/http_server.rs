@@ -36,6 +36,7 @@ use goxlr_types::FaderName;
 
 use crate::primary_worker::{DeviceCommand, DeviceSender};
 use crate::servers::server_packet::handle_packet;
+use crate::streamdeck::{StreamDeckHandle, StreamDeckSettings};
 
 const WEB_CONTENT: Dir = include_dir!("./daemon/web-content/");
 
@@ -43,6 +44,7 @@ struct AppData {
     usb_tx: DeviceSender,
     broadcast_tx: BroadcastSender<PatchEvent>,
     file_paths: FilePaths,
+    streamdeck: StreamDeckHandle,
 
     scribble_state: EnumMap<FaderName, ScribbleState>,
 }
@@ -59,12 +61,14 @@ pub async fn spawn_http_server(
     broadcast_tx: tokio::sync::broadcast::Sender<PatchEvent>,
     settings: HttpSettings,
     file_paths: FilePaths,
+    streamdeck: StreamDeckHandle,
 ) {
     // Create the AppData ONCE, outside the closure
     let app_data = Data::new(RwLock::new(AppData {
         broadcast_tx: broadcast_tx.clone(),
         usb_tx: usb_tx.clone(),
         file_paths: file_paths.clone(),
+        streamdeck,
         scribble_state: EnumMap::default(),
     }));
 
@@ -87,6 +91,10 @@ pub async fn spawn_http_server(
             .service(get_scribble)
             .service(get_path)
             .service(upload_firmware)
+            .service(streamdeck_status)
+            .service(streamdeck_search)
+            .service(streamdeck_disconnect)
+            .service(streamdeck_settings)
             .default_service(web::to(default))
     })
     .bind((settings.bind_address.clone(), settings.port));
@@ -524,9 +532,58 @@ async fn upload_firmware(
     }
 }
 
+#[get("/api/streamdeck")]
+async fn streamdeck_status(app_data: Data<RwLock<AppData>>) -> HttpResponse {
+    let handle = app_data.read().await.streamdeck.clone();
+    HttpResponse::Ok().json(handle.get_state().await)
+}
+
+#[post("/api/streamdeck/search")]
+async fn streamdeck_search(app_data: Data<RwLock<AppData>>) -> HttpResponse {
+    let handle = app_data.read().await.streamdeck.clone();
+    match handle.search().await {
+        Ok(result) => HttpResponse::Ok().json(serde_json::json!({
+            "result": result,
+            "state": handle.get_state().await,
+        })),
+        Err(e) => HttpResponse::InternalServerError().body(e.to_string()),
+    }
+}
+
+#[post("/api/streamdeck/disconnect")]
+async fn streamdeck_disconnect(app_data: Data<RwLock<AppData>>) -> HttpResponse {
+    let handle = app_data.read().await.streamdeck.clone();
+    match handle.disconnect().await {
+        Ok(()) => HttpResponse::Ok().json(handle.get_state().await),
+        Err(e) => HttpResponse::InternalServerError().body(e.to_string()),
+    }
+}
+
+#[post("/api/streamdeck/settings")]
+async fn streamdeck_settings(
+    settings: web::Json<StreamDeckSettings>,
+    app_data: Data<RwLock<AppData>>,
+) -> HttpResponse {
+    let handle = app_data.read().await.streamdeck.clone();
+    match handle.update_settings(settings.into_inner()).await {
+        Ok(()) => HttpResponse::Ok().json(handle.get_state().await),
+        Err(e) => HttpResponse::InternalServerError().body(e.to_string()),
+    }
+}
+
 async fn default(req: HttpRequest) -> HttpResponse {
+    // The new 'Studio' interface lives in web-content/studio/
+    if req.path() == "/studio" {
+        return HttpResponse::PermanentRedirect()
+            .insert_header(("Location", "/studio/"))
+            .finish();
+    }
+    let directory_index;
     let path = if req.path() == "/" || req.path() == "" {
         "/index.html"
+    } else if req.path().ends_with('/') {
+        directory_index = format!("{}index.html", req.path());
+        directory_index.as_str()
     } else {
         req.path()
     };
