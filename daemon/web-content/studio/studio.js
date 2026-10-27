@@ -116,10 +116,17 @@
     });
   }
 
+  // Commands with a single value are 'newtype' variants for the daemon: { SetDeeser: 40 }, not
+  // { SetDeeser: [40] }. Commands with 0 or 2+ values stay as arrays.
+  function wire(cmd) {
+    const [name, args] = Object.entries(cmd)[0];
+    return Array.isArray(args) && args.length === 1 ? { [name]: args[0] } : cmd;
+  }
+
   function command(cmd) {
     if (!serial) return Promise.reject(new Error("Nessun GoXLR collegato"));
     if (DEMO) { demoApply(cmd); scheduleRender(); return Promise.resolve(); }
-    return request({ Command: [serial, cmd] }).catch((e) => { toast(e.message, true); throw e; });
+    return request({ Command: [serial, wire(cmd)] }).catch((e) => { toast(e.message, true); throw e; });
   }
 
   // ------------------------------------------------------------------ Render

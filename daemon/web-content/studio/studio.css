@@ -59,6 +59,14 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
   mask-image: radial-gradient(ellipse at 70% 20%, #000 0%, transparent 75%);
 }
 
+/* SK signature: small mark at the bottom of the rail, tinted with the theme colours */
+.sk-mark {
+  display: block; width: 38px; aspect-ratio: 800 / 599; margin-bottom: 4px;
+  background: linear-gradient(135deg, var(--accent-2), var(--accent));
+  -webkit-mask: url("sk.png") center / contain no-repeat; mask: url("sk.png") center / contain no-repeat;
+  opacity: .85;
+}
+
 /* ---------- Glass ---------- */
 .glass {
   position: relative;
@@ -81,7 +89,7 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 /* ---------- Rail ---------- */
 .rail { border-radius: 36px; display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 18px 0; }
 .brand { width: 44px; height: 44px; display: grid; place-items: center; color: var(--text); }
-.brand svg { width: 30px; height: 30px; }
+.brand svg, .brand img { width: 40px; height: 40px; display: block; }
 .orb {
   width: 60px; height: 60px; border-radius: 50%; border: 0; display: grid; place-items: center; color: #fff;
   background: radial-gradient(circle at 35% 28%, color-mix(in srgb, var(--accent) 45%, #fff) 0%, var(--accent) 45%, color-mix(in srgb, var(--accent) 70%, #000) 100%);
@@ -378,7 +386,7 @@ input[type=color]::-moz-color-swatch { border: 2px solid rgb(255 255 255 / .3); 
   .app { grid-template-columns: 1fr; height: auto; padding: 16px; gap: 14px; }
   .rail { flex-direction: row; border-radius: 30px; padding: 8px; position: sticky; bottom: 12px; order: 2; justify-content: space-between; }
   .rail-items { flex-direction: row; gap: 2px; }
-  .brand, .rail-foot { display: none; }
+  .brand, .rail-foot, .sk-mark { display: none; }
   .orb { width: 50px; height: 50px; margin: 0; }
   .rail-btn { width: 54px; min-height: 54px; }
   .rail-btn span { display: none; }
