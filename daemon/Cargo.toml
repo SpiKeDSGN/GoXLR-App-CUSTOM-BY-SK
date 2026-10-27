@@ -82,6 +82,9 @@ reqwest = { workspace = true, features = ["stream", "rustls-tls"] }
 xmltree = "0.11.0"
 futures-util = "0.3.31"
 
+# Stream Deck bridge (WebSocket client towards the official GoXLR Stream Deck plugin)
+tokio-tungstenite = { version = "0.28.0", default-features = false, features = ["connect", "handshake"] }
+
 [target.'cfg(target_family = "unix")'.dependencies]
 nix = { workspace = true, features = ["user"] }
 
