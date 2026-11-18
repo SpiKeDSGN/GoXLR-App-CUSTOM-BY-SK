@@ -294,7 +294,12 @@ pub async fn spawn_usb_handler(
             },
             Some(serial) = disconnect_receiver.recv() => {
                 info!("[{}] Device Disconnected", serial);
-                devices.remove(&serial);
+                if let Some(mut device) = devices.remove(&serial)
+                    && !devices_firmware.contains_key(&serial)
+                    && !shutdown_triggered
+                {
+                    device.save_on_disconnect().await;
+                }
 
                 // If this device was actively doing a firmware update that's not complete, we should scream
                 // INCREDIBLY loudly (in the logs).. We will keep this device around though, the error will

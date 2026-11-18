@@ -1842,6 +1842,21 @@ impl<'a> Device<'a> {
         self.hardware.versions.firmware.clone()
     }
 
+    /// CUSTOM BY SK: called when the GoXLR disappears unexpectedly (cable pulled, USB hiccup).
+    /// The device is gone but the in-memory profile still holds the user's latest volumes,
+    /// mutes, routing and colours, so write it to disk: when it comes back it loads exactly that.
+    pub async fn save_on_disconnect(&mut self) {
+        let profile_directory = self.settings.get_profile_directory().await;
+        if let Err(e) = self.profile.save(&profile_directory, true) {
+            warn!("Unable to save profile after disconnect: {}", e);
+        }
+        let mic_profile_directory = self.settings.get_mic_profile_directory().await;
+        if let Err(e) = self.mic_profile.save(&mic_profile_directory, true) {
+            warn!("Unable to save mic profile after disconnect: {}", e);
+        }
+        info!("[{}] Saved current state after disconnect", self.serial());
+    }
+
     pub async fn perform_command(&mut self, command: GoXLRCommand) -> Result<()> {
         match command {
             GoXLRCommand::SetShutdownCommands(commands) => {

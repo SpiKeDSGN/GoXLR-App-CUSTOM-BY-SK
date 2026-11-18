@@ -128,6 +128,20 @@ pub async fn spawn_event_handler(
                         #[cfg(not(unix))]
                         {
                             use windows_args;
+                            // CUSTOM BY SK: if no app is set (or it was moved / uninstalled), use the
+                            // app window that sits next to this daemon, so the portable .exe works anywhere.
+                            // An app window sitting next to this daemon always wins over another
+                            // copy of the same window elsewhere (e.g. an old install).
+                            let sibling = crate::platform::get_ui_app_path().map(|p| format!("\"{}\"", p.display()));
+                            let program = activate.as_ref().and_then(|e| windows_args::Args::parse_cmd(e).next());
+                            let activate = match (activate, program) {
+                                (Some(exec), Some(prog)) if std::path::Path::new(&prog).exists() => {
+                                    let is_ui = std::path::Path::new(&prog).file_name()
+                                        .map(|n| n.eq_ignore_ascii_case("goxlr-utility-ui.exe")).unwrap_or(false);
+                                    if is_ui && sibling.is_some() { sibling } else { Some(exec) }
+                                }
+                                _ => sibling,
+                            };
                             match activate {
                                 Some(exec) => {
                                     // Ok, we're going to force the app runtime into %TMP%, to
