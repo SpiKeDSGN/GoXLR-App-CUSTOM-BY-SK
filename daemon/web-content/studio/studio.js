@@ -15,7 +15,7 @@
   const INPUTS = ["Microphone", "Chat", "Music", "Game", "Console", "LineIn", "System", "Samples"];
   const INPUT_LABEL = { Microphone: "Mic", Chat: "Chat", Music: "Musica", Game: "Gioco", Console: "Console", LineIn: "Line In", System: "Sistema", Samples: "Sample" };
   const OUTPUTS = ["Headphones", "BroadcastMix", "LineOut", "ChatMic", "Sampler", "StreamMix2"];
-  const OUTPUT_LABEL = { Headphones: "Cuffie", BroadcastMix: "Stream", LineOut: "Line Out", ChatMic: "Chat Mic", Sampler: "Sampler", StreamMix2: "Stream 2" };
+  const OUTPUT_LABEL = { Headphones: "Cuffie", BroadcastMix: "Stream Mix", LineOut: "Line Out", ChatMic: "Chat Mic", Sampler: "Sampler", StreamMix2: "Stream Mix 2" };
   const FADERS = ["A", "B", "C", "D"];
 
   // ------------------------------------------------------------------ State
@@ -310,32 +310,97 @@
   }
 
   // ---- Routing
+  // Firmware that really has a second stream mix (Mini 1.3+, Full 1.5+). On older firmware the
+  // daemon still reports a "StreamMix2" route, but it does nothing, so the column is hidden.
+  function supportsMix2(m) {
+    const v = m?.hardware?.versions?.firmware || [];
+    const min = m?.hardware?.device_type === "Mini" ? [1, 3, 0, 0] : [1, 5, 0, 0];
+    for (let i = 0; i < 4; i++) { const a = +v[i] || 0; if (a !== min[i]) return a > min[i]; }
+    return true;
+  }
+  const INPUT_CHANNEL = { Microphone: "Mic", Samples: "Sample" };
+  const STREAM_MUTES = { ToStream: ["BroadcastMix"], ToStream2: ["StreamMix2"], ToStreams: ["BroadcastMix", "StreamMix2"],
+    ToVoiceChat: ["ChatMic"], ToPhones: ["Headphones"], ToLineOut: ["LineOut"] };
+  // Which outputs a channel is currently cut from by a mute button (fader or cough), even though
+  // the routing itself is still on — this is why "it is on but nothing reaches the stream".
+  function mutedOutputs(m, input) {
+    const ch = INPUT_CHANNEL[input] || input, out = new Set();
+    const apply = (state, type) => {
+      if (!state || state === "Unmuted") return;
+      if (state === "MutedToAll" || type === "All") OUTPUTS.forEach((o) => out.add(o));
+      else (STREAM_MUTES[type] || []).forEach((o) => out.add(o));
+    };
+    FADERS.forEach((f) => { const fs = m.fader_status?.[f]; if (fs && fs.channel === ch) apply(fs.mute_state, fs.mute_type); });
+    if (ch === "Mic" && m.cough_button) apply(m.cough_button.state, m.cough_button.mute_type);
+    return out;
+  }
+  const routePending = new Map();   // "in|out" -> wanted value, while the GoXLR confirms
+  let routingSig = "";
   function buildRouting() {
     const m = mixer();
-    const outputs = OUTPUTS.filter((o) => !m || o in m.router.Microphone);
+    const outputs = OUTPUTS.filter((o) => !m || (o in m.router.Microphone && (o !== "StreamMix2" || supportsMix2(m))));
+    routingSig = outputs.join("|");
     $("#routing").innerHTML = `
-      <thead><tr><th>Sorgente</th>${outputs.map((o) => `<th>${OUTPUT_LABEL[o]}</th>`).join("")}</tr></thead>
+      <thead><tr><th>Sorgente</th>${outputs.map((o) => `<th data-out="${o}">${OUTPUT_LABEL[o]}</th>`).join("")}<th class="all-col">Tutti</th></tr></thead>
       <tbody>${INPUTS.map((i) => `
         <tr><td>${INPUT_LABEL[i]}</td>${outputs.map((o) => {
           const blocked = (i === "Chat" && o === "ChatMic") || (i === "Samples" && o === "Sampler");
           return `<td><button class="route" type="button" data-in="${i}" data-out="${o}" ${blocked ? "disabled" : ""}
             aria-label="${INPUT_LABEL[i]} verso ${OUTPUT_LABEL[o]}"></button></td>`;
-        }).join("")}</tr>`).join("")}
-      </tbody>`;
+        }).join("")}<td class="all-col"><button class="route-all" type="button" data-in="${i}" title="Accendi o spegni ${INPUT_LABEL[i]} su tutte le uscite">⇄</button></td></tr>`).join("")}
+      </tbody>
+      <tfoot><tr><td></td>${outputs.map((o) => `<td><button class="col-all" type="button" data-out="${o}" title="Accendi o spegni tutte le sorgenti su ${OUTPUT_LABEL[o]}">tutte</button></td>`).join("")}<td></td></tr></tfoot>`;
+
+    const setRoute = (i, o, on) => {
+      const key = i + "|" + o;
+      routePending.set(key, on);
+      renderRouting();
+      return command({ SetRouter: [i, o, on] })
+        .catch(() => {})
+        .finally(() => setTimeout(() => { routePending.delete(key); renderRouting(); }, 600));
+    };
+    const cellOn = (i, o) => { const k = i + "|" + o; return routePending.has(k) ? routePending.get(k) : !!mixer()?.router[i]?.[o]; };
     $$("#routing .route").forEach((b) => b.addEventListener("click", () => {
-      const m = mixer(); if (!m) return;
-      const on = !m.router[b.dataset.in][b.dataset.out];
-      command({ SetRouter: [b.dataset.in, b.dataset.out, on] }).catch(() => {});
+      if (!mixer()) return;
+      setRoute(b.dataset.in, b.dataset.out, !cellOn(b.dataset.in, b.dataset.out));
     }));
+    // Row / column shortcuts: if anything is off turn all on, otherwise turn all off
+    const bulk = (cells) => {
+      const usable = cells.filter((b) => !b.disabled);
+      const target = usable.some((b) => !cellOn(b.dataset.in, b.dataset.out));
+      usable.reduce((p, b) => p.then(() => cellOn(b.dataset.in, b.dataset.out) === target ? null : setRoute(b.dataset.in, b.dataset.out, target)), Promise.resolve());
+    };
+    $$("#routing .route-all").forEach((b) => b.addEventListener("click", () => bulk($$(`#routing .route[data-in="${b.dataset.in}"]`))));
+    $$("#routing .col-all").forEach((b) => b.addEventListener("click", () => bulk($$(`#routing .route[data-out="${b.dataset.out}"]`))));
   }
 
   function renderRouting() {
     const m = mixer(); if (!m) return;
+    const outputs = OUTPUTS.filter((o) => o in m.router.Microphone && (o !== "StreamMix2" || supportsMix2(m)));
+    if (outputs.join("|") !== routingSig) buildRouting();
+    const monitor = m.levels?.output_monitor || "Headphones";
     $$("#routing .route").forEach((b) => {
-      const on = !!m.router[b.dataset.in]?.[b.dataset.out];
+      const i = b.dataset.in, o = b.dataset.out, k = i + "|" + o;
+      const on = routePending.has(k) ? routePending.get(k) : !!m.router[i]?.[o];
+      const cut = on && mutedOutputs(m, i).has(o);
+      const mirrored = o === "Headphones" && monitor !== "Headphones";
       b.classList.toggle("on", on);
+      b.classList.toggle("pending", routePending.has(k));
+      b.classList.toggle("cut", cut);
+      b.classList.toggle("mirror", mirrored);
       b.setAttribute("aria-pressed", on);
+      b.title = cut ? `${INPUT_LABEL[i]} è collegato a ${OUTPUT_LABEL[o]}, ma ora è mutato con il tasto mute: non si sente lì finché non lo riattivi`
+        : mirrored ? `Le cuffie stanno ascoltando ${OUTPUT_LABEL[monitor] || monitor}: qui vedi e senti quel mix`
+        : `${INPUT_LABEL[i]} → ${OUTPUT_LABEL[o]}: ${on ? "acceso" : "spento"}`;
     });
+    const note = $("#routingNote");
+    if (note) {
+      const notes = [];
+      if (monitor !== "Headphones") notes.push(`Le cuffie stanno ascoltando <b>${OUTPUT_LABEL[monitor] || monitor}</b>: la colonna Cuffie copia quella, per questo cliccarla non cambia ciò che senti.`);
+      if (INPUTS.some((i) => [...mutedOutputs(m, i)].some((o) => m.router[i]?.[o]))) notes.push(`Le caselle a righe sono collegate ma mutate da un tasto mute in questo momento.`);
+      note.innerHTML = notes.join("<br>");
+      note.hidden = !notes.length;
+    }
   }
 
   // ---- Profiles
@@ -461,8 +526,9 @@
   });
 
   // ------------------------------------------------------------------ Theme (this UI)
-  const THEME_DEFAULT = { accent: "#ff4fa3", accent2: "#2f9fbf", bg: "#050608", text: "#eef1f4", glass: 7, blur: 28, glow: 70 };
+  const THEME_DEFAULT = { accent: "#9d10fd", accent2: "#fe890c", bg: "#0a060c", text: "#fbf3f6", glass: 7, blur: 28, glow: 75 };
   const PRESETS = [
+    { name: "Leonida", accent: "#9d10fd", accent2: "#fe890c", bg: "#0a060c", text: "#fbf3f6" },
     { name: "Magenta", accent: "#ff4fa3", accent2: "#2f9fbf", bg: "#050608", text: "#eef1f4" },
     { name: "Laguna", accent: "#3cc8e6", accent2: "#0f5d74", bg: "#03080b", text: "#e9f6f9" },
     { name: "Grafite", accent: "#d9dde3", accent2: "#5b6470", bg: "#060606", text: "#f2f2f2" },
@@ -470,7 +536,7 @@
     { name: "Viola", accent: "#9b7bff", accent2: "#ff4fa3", bg: "#07050c", text: "#efeaff" },
     { name: "Menta", accent: "#3ee0a1", accent2: "#2a62d6", bg: "#040907", text: "#e8f8f1" },
   ];
-  let theme = { ...THEME_DEFAULT, ...store.get("studio-theme", {}) };
+  let theme = { ...THEME_DEFAULT, ...store.get("studio-theme-v2", {}) };
 
   function applyTheme() {
     const r = document.documentElement.style;
@@ -492,7 +558,7 @@
       el.style.setProperty("--p", `${((el.value - el.min) / (el.max - el.min)) * 100}%`);
     }
     $$(".preset").forEach((p) => p.classList.toggle("is-active", p.dataset.accent === theme.accent && p.dataset.bg === theme.bg));
-    store.set("studio-theme", theme);
+    store.set("studio-theme-v2", theme);
   }
 
   $("#themePresets").innerHTML = PRESETS.map((p) => `
