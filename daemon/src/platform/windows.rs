@@ -33,7 +33,9 @@ pub fn perform_platform_preflight() -> Result<()> {
         bail!("The GoXLR Driver was not found, please install it and try again.");
     }
 
-    if get_official_app_count() > 0 {
+    // CUSTOM BY SK: if the official TC-Helicon app is open (it often starts with Windows, or
+    // after the GoXLR is plugged back in), close it instead of refusing to start.
+    if get_official_app_count() > 0 && !close_official_app() {
         error!("Detected Official GoXLR Application Running, Failing Preflight.");
         bail!(
             "The official GoXLR Application is currently running, Please close it before running the Utility"
@@ -64,6 +66,35 @@ fn get_official_app_count() -> usize {
     let stable = OsStr::new(GOXLR_APP_NAME);
     let beta = OsStr::new(GOXLR_BETA_APP_NAME);
     system.processes_by_exact_name(stable).count() + system.processes_by_exact_name(beta).count()
+}
+
+/// Closes the official GoXLR App (stable and beta). Returns true when none is left running.
+fn close_official_app() -> bool {
+    let process_refresh_kind = ProcessRefreshKind::everything().without_tasks();
+    let refresh_kind = RefreshKind::nothing().with_processes(process_refresh_kind);
+    let system = System::new_with_specifics(refresh_kind);
+
+    let mut killed = 0;
+    for name in [GOXLR_APP_NAME, GOXLR_BETA_APP_NAME] {
+        for process in system.processes_by_exact_name(OsStr::new(name)) {
+            debug!("Closing official GoXLR App (pid {})", process.pid());
+            if process.kill() {
+                killed += 1;
+            }
+        }
+    }
+
+    // Give Windows a moment to tear the processes down before checking again
+    for _ in 0..20 {
+        if get_official_app_count() == 0 {
+            if killed > 0 {
+                log::info!("Closed {} instance(s) of the official GoXLR App", killed);
+            }
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    false
 }
 
 fn get_utility_count() -> usize {
@@ -97,7 +128,9 @@ pub async fn spawn_platform_runtime(
         select! {
             _ = duration.tick() => {
                 let count = get_official_app_count();
-                if count > 0 {
+                if count > 0 && close_official_app() {
+                    official_closed_notification();
+                } else if count > 0 {
                     throw_notification();
                     // We're calling 'DevicesStopped' here to force an end to the util, we can't use
                     // the regular Stop because it may attempt to load profiles, which isn't possible
@@ -130,6 +163,20 @@ pub async fn spawn_platform_runtime(
     }
 
     Ok(())
+}
+
+fn official_closed_notification() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static SHOWN: AtomicBool = AtomicBool::new(false);
+    if SHOWN.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let manager = ToastManager::new(ToastManager::POWERSHELL_AUM_ID);
+    let mut toast = Toast::new();
+    toast.text1("GoXLR App | CUSTOM BY SK");
+    toast.text2("Ho chiuso l'app ufficiale TC-Helicon per evitare conflitti col GoXLR");
+    toast.duration(ToastDuration::Short);
+    let _ = manager.show(&toast);
 }
 
 fn throw_notification() {
