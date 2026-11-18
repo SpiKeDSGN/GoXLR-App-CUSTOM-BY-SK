@@ -5,9 +5,6 @@ jobs:
   build_windows:
     name: "Build Windows x64 Installer"
     runs-on: windows-latest
-    env:
-      # Link the C runtime statically, so the exe runs on PCs without the Visual C++ Redistributable
-      RUSTFLAGS: "-C target-feature=+crt-static"
     steps:
       - name: "Check out GoXLR Utility"
         uses: actions/checkout@v4
@@ -46,8 +43,8 @@ jobs:
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
             goxlr-utility/target
-          key: studio-windows-static-${{ github.run_id }}
-          restore-keys: studio-windows-static-
+          key: studio-windows-${{ github.run_id }}
+          restore-keys: studio-windows-
 
       - name: "Build Utility"
         run: "cargo build --manifest-path=goxlr-utility/Cargo.toml --release --all-features"
@@ -65,7 +62,7 @@ jobs:
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
             goxlr-utility/target
-          key: studio-windows-static-${{ github.run_id }}
+          key: studio-windows-${{ github.run_id }}
 
       - name: "Upload Binaries"
         uses: actions/upload-artifact@v4
