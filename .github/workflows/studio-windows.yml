@@ -32,7 +32,7 @@ jobs:
         run: |
           $conf = "goxlr-utility-ui/src-tauri/tauri.conf.json"
           $json = Get-Content $conf -Raw
-          Set-Content -Path $conf -NoNewline -Value $json.Replace('"title": "GoXLR Utility"', '"title": "GoXLR App | CUSTOM BY SK"')
+          Set-Content -Path $conf -NoNewline -Value $json.Replace('"title": "GoXLR Utility"', '"title": "GoXLR App | CUSTOM BY SK v2"')
           Copy-Item -Force goxlr-utility/ci/studio-branding/* goxlr-utility-ui/src-tauri/icons/
 
       - name: "Install Rust"
@@ -102,13 +102,13 @@ jobs:
         run: |
           $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
           $plugins = "$env:GITHUB_WORKSPACE\NSIS_Plugins\x86-unicode"
-          & $nsis "/X!addplugindir /x86-unicode `"$plugins`"" "/DPRODUCT_VERSION=1.2.4-studio" "goxlr-utility\ci\nsis\goxlr-utility.nsi"
+          & $nsis "/X!addplugindir /x86-unicode `"$plugins`"" "/DPRODUCT_VERSION=1.2.4-sk-v2" "goxlr-utility\ci\nsis\goxlr-utility.nsi"
           if ($LASTEXITCODE -ne 0) { throw "makensis failed" }
 
       - name: "Upload Installer"
         uses: actions/upload-artifact@v4
         with:
-          name: goxlr-utility-studio-installer
+          name: goxlr-app-sk-v2-installer
           path: ./goxlr-utility/ci/Output/*.exe
 
       # One single .exe with everything inside (daemon, app window, TTS DLLs). Built last, because
@@ -122,13 +122,13 @@ jobs:
           cargo build --manifest-path=goxlr-utility/Cargo.toml --release -p goxlr-launcher --features portable
           if ($LASTEXITCODE -ne 0) { throw "portable build failed" }
           New-Item -ItemType Directory -Force -Path portable | Out-Null
-          Copy-Item goxlr-utility/target/release/goxlr-launcher.exe "portable/GoXLR App SK.exe"
+          Copy-Item goxlr-utility/target/release/goxlr-launcher.exe "portable/GoXLR App SK v2.exe"
           Copy-Item -Force goxlr-launcher-installed.exe goxlr-utility/target/release/goxlr-launcher.exe
-          Get-Item "portable/GoXLR App SK.exe" | Select-Object Name, Length
+          Get-Item "portable/GoXLR App SK v2.exe" | Select-Object Name, Length
 
       - name: "Upload Portable"
         uses: actions/upload-artifact@v4
         with:
-          name: goxlr-app-sk-portable
-          path: "./portable/GoXLR App SK.exe"
+          name: goxlr-app-sk-v2-portable
+          path: "./portable/GoXLR App SK v2.exe"
           compression-level: 9
