@@ -19,6 +19,18 @@ static DAEMON_NAME: &str = "goxlr-daemon";
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    #[cfg(all(windows, feature = "portable"))]
+    {
+        portable::run().await
+    }
+    #[cfg(not(all(windows, feature = "portable")))]
+    {
+        standard().await
+    }
+}
+
+#[allow(dead_code)]
+async fn standard() -> Result<()> {
     // First thing to do, is check to see if the Daemon is running..
     if !is_daemon_running() {
         launch_daemon()?;
@@ -162,5 +174,141 @@ fn get_daemon_binary_name() -> String {
         format!("{DAEMON_NAME}.exe")
     } else {
         String::from(DAEMON_NAME)
+    }
+}
+
+
+/* ---------------------------------------------------------------------------------------------
+ * CUSTOM BY SK — portable single-file mode
+ * ------------------------------------------------------------------------------------------- */
+#[cfg(all(windows, feature = "portable"))]
+mod portable {
+    use super::*;
+    use std::fs;
+    use std::path::Path;
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+    use sysinfo::{ProcessRefreshKind, RefreshKind, System};
+    use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
+    use windows::core::{HSTRING, w};
+
+    macro_rules! packed {
+        ($name:literal) => {
+            ($name, include_bytes!(concat!(env!("SK_BIN_DIR"), "/", $name)) as &[u8])
+        };
+    }
+
+    const FILES: &[(&str, &[u8])] = &[
+        packed!("goxlr-daemon.exe"),
+        packed!("goxlr-utility-ui.exe"),
+        packed!("goxlr-client.exe"),
+        packed!("SAAPI64.dll"),
+        packed!("nvdaControllerClient64.dll"),
+    ];
+    const BUILD_ID: &str = env!("SK_BUILD_ID");
+
+    fn error_box(message: &str) {
+        let message = HSTRING::from(message);
+        unsafe {
+            MessageBoxW(None, &message, w!("GoXLR App | CUSTOM BY SK"), MB_OK | MB_ICONERROR);
+        }
+    }
+
+    fn app_dir() -> Result<PathBuf> {
+        let base = std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("TEMP").map(PathBuf::from))
+            .ok_or_else(|| anyhow::anyhow!("LOCALAPPDATA not set"))?;
+        Ok(base.join("GoXLR App SK").join(BUILD_ID))
+    }
+
+    /// Unpack every file whose size on disk differs (first run, or a damaged copy).
+    fn unpack(dir: &Path) -> Result<()> {
+        fs::create_dir_all(dir)?;
+        for (name, bytes) in FILES {
+            let target = dir.join(name);
+            let same = fs::metadata(&target).map(|m| m.len() == bytes.len() as u64).unwrap_or(false);
+            if !same {
+                let tmp = dir.join(format!("{name}.tmp"));
+                fs::write(&tmp, bytes)?;
+                let _ = fs::remove_file(&target);
+                fs::rename(&tmp, &target)?;
+            }
+        }
+
+        // Tidy up older unpacked versions (ignore anything still in use)
+        if let Some(parent) = dir.parent()
+            && let Ok(entries) = fs::read_dir(parent)
+        {
+            for entry in entries.flatten() {
+                if entry.path() != dir && entry.path().is_dir() {
+                    let _ = fs::remove_dir_all(entry.path());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Paths of every goxlr-daemon.exe currently running.
+    fn running_daemons() -> Vec<PathBuf> {
+        let kind = RefreshKind::nothing().with_processes(ProcessRefreshKind::everything().without_tasks());
+        let system = System::new_with_specifics(kind);
+        system
+            .processes_by_exact_name(OsStr::new("goxlr-daemon.exe"))
+            .filter_map(|p| p.exe().map(|e| e.to_path_buf()))
+            .collect()
+    }
+
+    async fn send(command: DaemonCommand) -> Result<()> {
+        let connection = get_connection().await?;
+        let socket: Socket<DaemonResponse, DaemonRequest> = Socket::new(connection);
+        let mut client = IPCClient::new(socket);
+        client.send(DaemonRequest::Daemon(command)).await?;
+        Ok(())
+    }
+
+    pub async fn run() -> Result<()> {
+        let dir = match app_dir() {
+            Ok(dir) => dir,
+            Err(e) => {
+                error_box(&format!("Impossibile preparare l'app: {e}"));
+                return Ok(());
+            }
+        };
+        let daemon = dir.join("goxlr-daemon.exe");
+
+        let running = running_daemons();
+        if running.iter().any(|p| p == &daemon) {
+            // Already running from this very build: just bring the window up.
+            let _ = send(DaemonCommand::Activate).await;
+            return Ok(());
+        }
+
+        if !running.is_empty() {
+            // Another copy (an installed version, or an older portable one) is running.
+            // Ask it to stop politely so it saves its state, then take over.
+            let _ = send(DaemonCommand::StopDaemon).await;
+            let start = Instant::now();
+            while !running_daemons().is_empty() && start.elapsed() < Duration::from_secs(10) {
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            }
+        }
+
+        if let Err(e) = unpack(&dir) {
+            error_box(&format!("Impossibile estrarre l'app in {}:\n{e}", dir.display()));
+            return Ok(());
+        }
+
+        let spawned = Command::new(&daemon)
+            .arg("--start-ui")
+            .current_dir(&dir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+        if let Err(e) = spawned {
+            error_box(&format!("Impossibile avviare l'app: {e}"));
+        }
+        Ok(())
     }
 }
