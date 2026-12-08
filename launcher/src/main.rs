@@ -1,3 +1,4 @@
+#![allow(unexpected_cfgs)]
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use anyhow::{Result, bail};
@@ -19,11 +20,11 @@ static DAEMON_NAME: &str = "goxlr-daemon";
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    #[cfg(all(windows, feature = "portable"))]
+    #[cfg(all(windows, sk_portable))]
     {
         portable::run().await
     }
-    #[cfg(not(all(windows, feature = "portable")))]
+    #[cfg(not(all(windows, sk_portable)))]
     {
         standard().await
     }
@@ -181,7 +182,7 @@ fn get_daemon_binary_name() -> String {
 /* ---------------------------------------------------------------------------------------------
  * CUSTOM BY SK — portable single-file mode
  * ------------------------------------------------------------------------------------------- */
-#[cfg(all(windows, feature = "portable"))]
+#[cfg(all(windows, sk_portable))]
 mod portable {
     use super::*;
     use std::fs;
