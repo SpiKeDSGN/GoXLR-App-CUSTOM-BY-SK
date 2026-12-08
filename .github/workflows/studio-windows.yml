@@ -143,7 +143,10 @@ jobs:
           $env:SK_BIN_DIR = (Resolve-Path goxlr-utility/target/release).Path -replace '\\','/'
           $env:SK_BUILD_ID = "${{ github.run_id }}"
           Copy-Item goxlr-utility/target/release/goxlr-launcher.exe goxlr-launcher-installed.exe
-          cargo build --manifest-path=goxlr-utility/Cargo.toml --release -p goxlr-launcher --features portable
+          # Portable mode is switched on with a compiler flag (not a Cargo feature), so the normal
+          # --all-features build above never tries to pack files that do not exist yet
+          $env:RUSTFLAGS = "$env:RUSTFLAGS --cfg sk_portable"
+          cargo build --manifest-path=goxlr-utility/Cargo.toml --release -p goxlr-launcher
           if ($LASTEXITCODE -ne 0) { throw "portable build failed" }
           New-Item -ItemType Directory -Force -Path portable | Out-Null
           Copy-Item goxlr-utility/target/release/goxlr-launcher.exe "portable/GOXLR APP CUSTOM BY SK.exe"
