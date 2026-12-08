@@ -67,7 +67,7 @@ FunctionEnd
 !system 'mkdir "../Output/"'
 
 ; -- UI End
-Name "GoXLR App | CUSTOM BY SK ${PRODUCT_VERSION}"
+Name "GOXLR APP CUSTOM BY SK ${PRODUCT_VERSION}"
 OutFile "../Output/goxlr-utility-${PRODUCT_VERSION}.exe"
 InstallDir "$PROGRAMFILES64\GoXLR Utility"
 RequestExecutionLevel admin
