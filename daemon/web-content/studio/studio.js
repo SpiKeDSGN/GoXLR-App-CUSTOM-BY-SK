@@ -94,7 +94,7 @@
     socket.addEventListener("message", (ev) => {
       const msg = JSON.parse(ev.data);
       if (msg.data && msg.data.Patch) {
-        if (status) { applyPatch(status, msg.data.Patch); scheduleRender(); }
+        if (status) { applyPatch(status, msg.data.Patch); autoSave.onPatch(msg.data.Patch); scheduleRender(); }
         return;
       }
       const cb = pending.get(msg.id);
@@ -170,6 +170,7 @@
     renderLights();
     renderMic();
     renderSerials();
+    renderCredits();
   }
 
   // ---- Quick profile select
@@ -188,6 +189,7 @@
   $("#quickProfile").addEventListener("change", (e) => loadProfile(e.target.value));
 
   function loadProfile(name) {
+    autoSave.pause(3000);
     command({ LoadProfile: [name, true] }).then(() => toast(`Profilo "${name}" caricato`));
   }
 
@@ -404,6 +406,17 @@
   }
 
   // ---- Profiles
+  // kind: "profile" (device profile) or "mic" (mic profile)
+  const PROF = {
+    profile: { list: () => status.files?.profiles, current: (m) => m?.profile_name, path: "Profiles", label: "Profilo",
+      load: (n) => ({ LoadProfile: [n, true] }), save: { SaveProfile: [] }, saveAs: (n) => ({ SaveProfileAs: [n] }),
+      create: (n) => ({ NewProfile: [n] }), del: (n) => ({ DeleteProfile: [n] }) },
+    mic: { list: () => status.files?.mic_profiles, current: (m) => m?.mic_profile_name, path: "MicProfiles", label: "Profilo microfono",
+      load: (n) => ({ LoadMicProfile: [n, true] }), save: { SaveMicProfile: [] }, saveAs: (n) => ({ SaveMicProfileAs: [n] }),
+      create: (n) => ({ NewMicProfile: [n] }), del: (n) => ({ DeleteMicProfile: [n] }) },
+  };
+  const sortNames = (a) => (a || []).slice().sort((x, y) => x.localeCompare(y));
+
   function renderList(el, items, current, kind) {
     const sig = items.join("|") + "#" + current;
     if (el.dataset.sig === sig) return;
@@ -412,23 +425,136 @@
     el.innerHTML = items.map((p) => `
       <li class="${p === current ? "current" : ""}">
         <span class="name">${esc(p)}</span>
-        ${p === current ? `<span class="tag">In uso</span>` : `<button class="btn" type="button" data-load="${esc(p)}">Carica</button>`}
+        ${p === current ? `<span class="tag">In uso</span>`
+          : `<button class="btn" type="button" data-load="${esc(p)}">Carica</button>
+             <button class="btn ghost icon-del" type="button" data-del="${esc(p)}" title="Elimina" aria-label="Elimina ${esc(p)}">
+               <svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg></button>`}
       </li>`).join("");
     $$("[data-load]", el).forEach((b) => b.addEventListener("click", () => {
       const name = b.dataset.load;
-      if (kind === "mic") command({ LoadMicProfile: [name, true] }).then(() => toast(`Profilo mic "${name}" caricato`));
+      if (kind === "mic") profCommand(PROF.mic.load(name)).then(() => toast(`Profilo mic "${name}" caricato`));
       else loadProfile(name);
+    }));
+    $$("[data-del]", el).forEach((b) => b.addEventListener("click", () => {
+      const name = b.dataset.del;
+      if (!b.classList.contains("armed")) {
+        b.classList.add("armed"); b.title = "Premi di nuovo per eliminare";
+        toast(`Premi di nuovo il cestino per eliminare "${name}"`);
+        setTimeout(() => b.classList.remove("armed"), 3500);
+        return;
+      }
+      command(PROF[kind].del(name)).then(() => toast(`"${name}" eliminato`)).catch(() => {});
     }));
   }
 
   function renderProfiles() {
     const m = mixer();
-    const sort = (a) => (a || []).slice().sort((x, y) => x.localeCompare(y));
-    renderList($("#profileList"), sort(status.files?.profiles), m?.profile_name, "profile");
-    renderList($("#micProfileList"), sort(status.files?.mic_profiles), m?.mic_profile_name, "mic");
+    renderList($("#profileList"), sortNames(status.files?.profiles), m?.profile_name, "profile");
+    renderList($("#micProfileList"), sortNames(status.files?.mic_profiles), m?.mic_profile_name, "mic");
   }
-  $("#saveProfile").addEventListener("click", () => command({ SaveProfile: [] }).then(() => toast("Profilo salvato")));
-  $("#saveMicProfile").addEventListener("click", () => command({ SaveMicProfile: [] }).then(() => toast("Profilo microfono salvato")));
+
+  // Commands that switch or create a profile: the patches they cause must not trigger an auto-save
+  function profCommand(cmd) { autoSave.pause(3000); return command(cmd); }
+
+  $$("#view-profiles .panel[data-kind]").forEach((panel) => {
+    const kind = panel.dataset.kind, P = PROF[kind];
+    const form = $(".prof-name", panel), input = $("input", form);
+    let pending = null;
+    const ask = (mode, value, placeholder) => {
+      pending = mode; form.hidden = false; input.value = value; input.placeholder = placeholder;
+      input.focus(); input.select();
+    };
+    const close = () => { pending = null; form.hidden = true; };
+    $$("[data-act]", panel).forEach((b) => b.addEventListener("click", () => {
+      const m = mixer(); const cur = P.current(m) || "";
+      switch (b.dataset.act) {
+        case "save": autoSave.cancel(kind); command(P.save).then(() => { toast(`${P.label} "${cur}" salvato`); autoSave.saved(); }).catch(() => {}); break;
+        case "new": ask("new", "", "Nome del nuovo profilo"); break;
+        case "dup": ask("dup", `${cur} copia`, "Nome della copia"); break;
+        case "rename": ask("rename", cur, "Nuovo nome"); break;
+        case "cancel": close(); break;
+        case "open": request({ Daemon: { OpenPath: P.path } }).catch((e) => toast(e.message, true)); break;
+      }
+    }));
+    input.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const name = input.value.trim().replace(/[\\/:*?"<>|]/g, "");
+      const cur = P.current(mixer()) || "";
+      if (!name) return toast("Scrivi un nome", true);
+      const exists = (P.list() || []).some((x) => x.toLowerCase() === name.toLowerCase());
+      if (exists && !(pending === "rename" && name.toLowerCase() === cur.toLowerCase())) return toast(`Esiste già un profilo "${name}"`, true);
+      try {
+        if (pending === "new") { await profCommand(P.create(name)); toast(`${P.label} "${name}" creato e caricato`); }
+        else if (pending === "dup") { await profCommand(P.saveAs(name)); toast(`Copia "${name}" creata (ora è quella in uso)`); }
+        else if (pending === "rename") {
+          if (name === cur) return close();
+          await profCommand(P.saveAs(name));
+          await command(P.del(cur)).catch(() => {});
+          toast(`Rinominato in "${name}"`);
+        }
+        close();
+      } catch (err) { /* command() already showed the error */ }
+    });
+  });
+
+  // ---- Auto-save: the daemon only writes a profile to disk on "save", so without this every change
+  // made here, on the GoXLR or from the Stream Deck was lost at the next profile load or restart.
+  const autoSave = (() => {
+    const IGNORE = /\/(hardware|profile_name|mic_profile_name|shutdown_commands|sleep_commands|wake_commands|settings|is_playing|is_recording|record_buffer|processing_state|playback_state|active_effects?_?state|firmware)/;
+    const timers = {};
+    let pausedUntil = 0;
+    const box = () => $("#autoSave");
+    const stateEl = () => $("#saveState");
+    let enabled = store.get("studio-autosave", true) !== false;
+    function setState(text, dirty) { const el = stateEl(); if (!el) return; el.textContent = text; el.classList.toggle("dirty", !!dirty); }
+    function schedule(kind) {
+      if (!enabled || !serial || Date.now() < pausedUntil) return;
+      setState("Modifiche in salvataggio…", true);
+      clearTimeout(timers[kind]);
+      timers[kind] = setTimeout(() => {
+        delete timers[kind];
+        command(PROF[kind].save).then(() => saved()).catch(() => setState("Salvataggio non riuscito", true));
+      }, 2000);
+    }
+    function saved() {
+      if (Object.keys(timers).length) return;
+      const t = new Date().toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
+      setState(enabled ? `Tutto salvato · ${t}` : `Salvato alle ${t}`);
+    }
+    function onPatch(ops) {
+      if (!serial) return;
+      const base = `/mixers/${serial}/`;
+      let prof = false, mic = false;
+      for (const op of ops) {
+        if (!op.path.startsWith(base) || IGNORE.test(op.path)) continue;
+        if (op.path.startsWith(base + "mic_status")) mic = true; else prof = true;
+      }
+      if (prof) schedule("profile");
+      if (mic) schedule("mic");
+    }
+    queueMicrotask(() => {
+      const b = box(); if (!b) return;
+      b.checked = enabled;
+      setState(enabled ? "Tutto salvato" : "Salvataggio automatico spento: usa i pulsanti Salva");
+      b.addEventListener("change", () => {
+        enabled = b.checked; store.set("studio-autosave", enabled);
+        setState(enabled ? "Salvataggio automatico attivo" : "Salvataggio automatico spento: usa i pulsanti Salva");
+        toast(enabled ? "Salvataggio automatico attivo" : "Salvataggio automatico spento");
+      });
+    });
+    return {
+      onPatch, saved,
+      pause(ms) { pausedUntil = Date.now() + ms; Object.keys(timers).forEach((k) => { clearTimeout(timers[k]); delete timers[k]; }); },
+      cancel(kind) { clearTimeout(timers[kind]); delete timers[kind]; },
+    };
+  })();
+
+  // ---- Credits
+  function renderCredits() {
+    const v = status?.config?.daemon_version;
+    const el = $("#creditsVersion"); if (el && v) el.textContent = v;
+  }
 
   // ------------------------------------------------------------------ Stream Deck
   async function sdFetch(path, body) {
@@ -646,7 +772,7 @@
     // Mic profiles
     $("#micProfile").addEventListener("change", (e) => {
       const name = e.target.value;
-      command({ LoadMicProfile: [name, true] }).then(() => toast(`Profilo microfono "${name}" caricato`)).catch(() => {});
+      profCommand({ LoadMicProfile: [name, true] }).then(() => toast(`Profilo microfono "${name}" caricato`)).catch(() => {});
     });
     $("#micSave").addEventListener("click", () => {
       const m = mixer(); if (!m) return;
@@ -662,7 +788,7 @@
       const name = $("#micSaveAsName").value.trim();
       if (!name) { toast("Scrivi un nome per il nuovo profilo", true); return; }
       if (/[\\/:*?"<>|]/.test(name)) { toast("Il nome non può contenere \\ / : * ? \" < > |", true); return; }
-      command({ SaveMicProfileAs: [name] }).then(() => {
+      profCommand({ SaveMicProfileAs: [name] }).then(() => {
         toast(`Profilo microfono "${name}" creato`);
         $("#micSaveAs").hidden = true;
         $("#micSaveAsName").value = "";
