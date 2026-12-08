@@ -224,7 +224,7 @@ impl GoXLRWindowProc {
             debug!("Generating Tray Item");
 
             let mut tray_item = get_notification_struct(hwnd);
-            tray_item.szTip = tooltip("GoXLR App | CUSTOM BY SK");
+            tray_item.szTip = tooltip("GOXLR APP CUSTOM BY SK");
             tray_item.hIcon = icon;
             tray_item.uFlags = NIF_MESSAGE | NIF_TIP | NIF_ICON;
             tray_item.uCallbackMessage = EVENT_MESSAGE;
