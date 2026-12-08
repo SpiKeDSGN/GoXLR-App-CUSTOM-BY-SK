@@ -173,7 +173,7 @@ fn official_closed_notification() {
     }
     let manager = ToastManager::new(ToastManager::POWERSHELL_AUM_ID);
     let mut toast = Toast::new();
-    toast.text1("GoXLR App | CUSTOM BY SK");
+    toast.text1("GOXLR APP CUSTOM BY SK");
     toast.text2("Ho chiuso l'app ufficiale TC-Helicon per evitare conflitti col GoXLR");
     toast.duration(ToastDuration::Short);
     let _ = manager.show(&toast);
