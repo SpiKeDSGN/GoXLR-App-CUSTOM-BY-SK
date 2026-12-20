@@ -552,8 +552,7 @@
 
   // ---- Credits
   function renderCredits() {
-    const v = status?.config?.daemon_version;
-    const el = $("#creditsVersion"); if (el && v) el.textContent = v;
+    const el = $("#creditsVersion"); if (el) el.textContent = "v1.0";
   }
 
   // ------------------------------------------------------------------ Stream Deck
