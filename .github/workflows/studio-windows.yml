@@ -1,4 +1,5 @@
 name: Studio - Windows Installer
+# Builds GoXLR App - CUSTOM BY SK (installer + single portable .exe) and publishes the GitHub Release
 on: [ workflow_dispatch ]
 
 # Needed to publish the GitHub Release with the downloadable .exe files
@@ -36,7 +37,16 @@ jobs:
         run: |
           $conf = "goxlr-utility-ui/src-tauri/tauri.conf.json"
           $json = Get-Content $conf -Raw
-          Set-Content -Path $conf -NoNewline -Value $json.Replace('"title": "GoXLR Utility"', '"title": "GOXLR APP CUSTOM BY SK"')
+          $name = "GoXLR App - CUSTOM BY SK"
+          $json = $json.Replace('"title": "GoXLR Utility"', "`"title`": `"$name`"").Replace("GoXLR Utility UI", $name).Replace("GoXLR Utility", $name)
+          Set-Content -Path $conf -NoNewline -Value $json
+          # Every message the app window can show, in Italian and with the new name
+          Get-ChildItem goxlr-utility-ui/src-tauri/src -Recurse -Filter *.rs | ForEach-Object {
+            $src = Get-Content $_.FullName -Raw
+            $new = $src.Replace("The GoXLR Utility must be running before launching this app.", "$name non e' avviata: aprila dal menu Start e riprova.").Replace("GoXLR Utility UI", $name).Replace("GoXLR Utility", $name)
+            if ($new -ne $src) { Set-Content -Path $_.FullName -NoNewline -Value $new; Write-Host "branded $($_.Name)" }
+          }
+          Select-String -Path goxlr-utility-ui/src-tauri/tauri.conf.json -Pattern "title|productName"
           Copy-Item -Force goxlr-utility/ci/studio-branding/* goxlr-utility-ui/src-tauri/icons/
 
       - name: "Install Rust"
@@ -126,13 +136,13 @@ jobs:
         run: |
           $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
           $plugins = "$env:GITHUB_WORKSPACE\NSIS_Plugins\x86-unicode"
-          & $nsis "/X!addplugindir /x86-unicode `"$plugins`"" "/DPRODUCT_VERSION=1.2.4-sk" "goxlr-utility\ci\nsis\goxlr-utility.nsi"
+          & $nsis "/X!addplugindir /x86-unicode `"$plugins`"" "/DPRODUCT_VERSION=1.0.0" "goxlr-utility\ci\nsis\goxlr-utility.nsi"
           if ($LASTEXITCODE -ne 0) { throw "makensis failed" }
 
       - name: "Upload Installer"
         uses: actions/upload-artifact@v4
         with:
-          name: goxlr-app-custom-by-sk-installer
+          name: GoXLR-App-CUSTOM-BY-SK-Setup
           path: ./goxlr-utility/ci/Output/*.exe
 
       # One single .exe with everything inside (daemon, app window, TTS DLLs). Built last, because
@@ -149,30 +159,66 @@ jobs:
           cargo build --manifest-path=goxlr-utility/Cargo.toml --release -p goxlr-launcher
           if ($LASTEXITCODE -ne 0) { throw "portable build failed" }
           New-Item -ItemType Directory -Force -Path portable | Out-Null
-          Copy-Item goxlr-utility/target/release/goxlr-launcher.exe "portable/GOXLR APP CUSTOM BY SK.exe"
+          Copy-Item goxlr-utility/target/release/goxlr-launcher.exe "portable/GoXLR-App-CUSTOM-BY-SK.exe"
           Copy-Item -Force goxlr-launcher-installed.exe goxlr-utility/target/release/goxlr-launcher.exe
-          Get-Item "portable/GOXLR APP CUSTOM BY SK.exe" | Select-Object Name, Length
+          Get-Item "portable/GoXLR-App-CUSTOM-BY-SK.exe" | Select-Object Name, Length
 
       - name: "Upload Portable"
         uses: actions/upload-artifact@v4
         with:
-          name: goxlr-app-custom-by-sk-portable
-          path: "./portable/GOXLR APP CUSTOM BY SK.exe"
+          name: GoXLR-App-CUSTOM-BY-SK-Portable
+          path: "./portable/GoXLR-App-CUSTOM-BY-SK.exe"
           compression-level: 9
 
-      # Downloadable from the repository's Releases page (the repository stays private)
-      - name: "Publish Release"
+      # Release v1.0 on the repository's Releases page (the repository stays private).
+      # The earlier test release (tag sk-9) is turned into v1.0 instead of adding a second one.
+      - name: "Publish Release v1.0"
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = "sk-${{ github.run_number }}"
+          $repo = "${{ github.repository }}"
+          $tag = "v1.0"
+          $title = "GoXLR App - CUSTOM BY SK v1.0"
           $installer = Get-ChildItem goxlr-utility/ci/Output/*.exe | Select-Object -First 1
-          Copy-Item $installer.FullName "portable/GOXLR APP CUSTOM BY SK - Installer.exe"
+          Copy-Item $installer.FullName "portable/GoXLR-App-CUSTOM-BY-SK-Setup.exe"
           $notes = @"
-          **GOXLR APP CUSTOM BY SK** - app creata da SK Design.
+          ## GoXLR App - CUSTOM BY SK v1.0
+          App creata da **SK Design** per GoXLR e GoXLR Mini.
 
-          - **GOXLR APP CUSTOM BY SK.exe**: un solo file, si apre e funziona senza installare nulla. Serve solo il driver TC-Helicon del GoXLR.
-          - **GOXLR APP CUSTOM BY SK - Installer.exe**: versione da installare, con avvio automatico con Windows.
+          ### Download
+          - **GoXLR-App-CUSTOM-BY-SK.exe**: un solo file, si apre con doppio clic e funziona senza installare nulla. Da passare a chi vuoi.
+          - **GoXLR-App-CUSTOM-BY-SK-Setup.exe**: installa l'app sul PC, con collegamento nel menu Start e sul desktop e avvio insieme a Windows. Sostituisce da solo le versioni precedenti.
+
+          ### Requisiti
+          - Windows 10 o 11 a 64 bit
+          - Driver TC-Helicon del GoXLR installato
+
+          Al primo avvio Windows potrebbe mostrare "PC protetto": clicca **Ulteriori informazioni** e poi **Esegui comunque**.
           "@
-          gh release create $tag "portable/GOXLR APP CUSTOM BY SK.exe" "portable/GOXLR APP CUSTOM BY SK - Installer.exe" --repo "${{ github.repository }}" --title "GOXLR APP CUSTOM BY SK (build ${{ github.run_number }})" --notes $notes --latest
+          $files = @("portable/GoXLR-App-CUSTOM-BY-SK.exe#GoXLR App - CUSTOM BY SK (exe unico)", "portable/GoXLR-App-CUSTOM-BY-SK-Setup.exe#GoXLR App - CUSTOM BY SK (installer)")
+
+          gh release view $tag --repo $repo *> $null
+          if ($LASTEXITCODE -eq 0) {
+            Write-Host "Updating existing release $tag"
+          } else {
+            gh release view sk-9 --repo $repo *> $null
+            if ($LASTEXITCODE -eq 0) {
+              Write-Host "Turning test release sk-9 into $tag"
+              gh release edit sk-9 --repo $repo --tag $tag --target "${{ github.sha }}"
+              if ($LASTEXITCODE -ne 0) { throw "release edit failed" }
+            } else {
+              gh release create $tag --repo $repo --target "${{ github.sha }}" --title $title --notes "..."
+              if ($LASTEXITCODE -ne 0) { throw "release create failed" }
+            }
+          }
+          gh release edit $tag --repo $repo --title $title --notes $notes --latest
+          if ($LASTEXITCODE -ne 0) { throw "release edit failed" }
+
+          # Remove the files of the test build, then upload the v1.0 ones
+          $keep = @("GoXLR-App-CUSTOM-BY-SK.exe", "GoXLR-App-CUSTOM-BY-SK-Setup.exe")
+          $assets = gh release view $tag --repo $repo --json assets --jq ".assets[].name"
+          foreach ($a in $assets) { if ($keep -notcontains $a) { gh release delete-asset $tag $a --repo $repo -y } }
+          gh release upload $tag @files --repo $repo --clobber
+          if ($LASTEXITCODE -ne 0) { throw "upload failed" }
+          gh release view $tag --repo $repo
