@@ -211,7 +211,7 @@ mod portable {
     fn error_box(message: &str) {
         let message = HSTRING::from(message);
         unsafe {
-            MessageBoxW(None, &message, w!("GOXLR APP CUSTOM BY SK"), MB_OK | MB_ICONERROR);
+            MessageBoxW(None, &message, w!("GoXLR App - CUSTOM BY SK"), MB_OK | MB_ICONERROR);
         }
     }
 
@@ -220,7 +220,7 @@ mod portable {
             .map(PathBuf::from)
             .or_else(|| std::env::var_os("TEMP").map(PathBuf::from))
             .ok_or_else(|| anyhow::anyhow!("LOCALAPPDATA not set"))?;
-        Ok(base.join("GoXLR App SK").join(BUILD_ID))
+        Ok(base.join("GoXLR App - CUSTOM BY SK").join(BUILD_ID))
     }
 
     /// Unpack every file whose size on disk differs (first run, or a damaged copy).
