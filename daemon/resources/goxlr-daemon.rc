@@ -1,1 +1,26 @@
 id ICON "resources/goxlr-utility.ico"
+
+1 VERSIONINFO
+FILEVERSION 1,0,0,0
+PRODUCTVERSION 1,0,0,0
+FILEOS 0x40004
+FILETYPE 0x1
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "041004B0"
+    BEGIN
+      VALUE "CompanyName", "SK Design"
+      VALUE "FileDescription", "GoXLR App - CUSTOM BY SK (servizio)"
+      VALUE "FileVersion", "1.0.0"
+      VALUE "InternalName", "goxlr-daemon"
+      VALUE "LegalCopyright", "SK Design - motore open source con licenza MIT"
+      VALUE "ProductName", "GoXLR App - CUSTOM BY SK"
+      VALUE "ProductVersion", "1.0.0"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0410, 1200
+  END
+END
