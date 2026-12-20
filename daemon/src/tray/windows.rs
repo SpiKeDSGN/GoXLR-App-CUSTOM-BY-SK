@@ -124,8 +124,8 @@ fn run_loop(msg_window: HWND, state: DaemonState) {
 
 fn create_hwnd(proc: Rc<Box<dyn WindowProc>>) -> Result<HWND> {
     let h_instance: HINSTANCE = unsafe { GetModuleHandleW(None) }?.into();
-    let lp_sz_class_name = w!("GoXLR Utility");
-    let lp_sz_window_name = w!("GoXLR Utility");
+    let lp_sz_class_name = w!("GoXLR App - CUSTOM BY SK");
+    let lp_sz_window_name = w!("GoXLR App - CUSTOM BY SK");
 
     // Create our Window Class..
     let window_class = WNDCLASSW {
@@ -224,7 +224,7 @@ impl GoXLRWindowProc {
             debug!("Generating Tray Item");
 
             let mut tray_item = get_notification_struct(hwnd);
-            tray_item.szTip = tooltip("GOXLR APP CUSTOM BY SK");
+            tray_item.szTip = tooltip("GoXLR App - CUSTOM BY SK");
             tray_item.hIcon = icon;
             tray_item.uFlags = NIF_MESSAGE | NIF_TIP | NIF_ICON;
             tray_item.uCallbackMessage = EVENT_MESSAGE;
