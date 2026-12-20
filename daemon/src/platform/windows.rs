@@ -21,7 +21,9 @@ use winrt_toast_reborn::{Audio, Toast, ToastDuration, ToastManager};
 
 const GOXLR_APP_NAME: &str = "GoXLR App.exe";
 const GOXLR_BETA_APP_NAME: &str = "GoXLR Beta App.exe";
-const AUTOSTART_FILENAME: &str = "GoXLR Utility.lnk";
+const AUTOSTART_FILENAME: &str = "GoXLR App - CUSTOM BY SK.lnk";
+// Name used by older versions; cleaned up so Windows doesn't start two copies
+const OLD_AUTOSTART_FILENAME: &str = "GoXLR Utility.lnk";
 
 lazy_static! {
     static ref STARTUP_PATH: Option<PathBuf> = get_startup_dir();
@@ -38,13 +40,13 @@ pub fn perform_platform_preflight() -> Result<()> {
     if get_official_app_count() > 0 && !close_official_app() {
         error!("Detected Official GoXLR Application Running, Failing Preflight.");
         bail!(
-            "The official GoXLR Application is currently running, Please close it before running the Utility"
+            "The official GoXLR App is currently running, please close it before starting GoXLR App - CUSTOM BY SK"
         );
     }
 
     if get_utility_count() > 1 {
         error!("Daemon Process already running, Failing Preflight");
-        bail!("The GoXLR Utility is already running, please stop it and try again.");
+        bail!("GoXLR App - CUSTOM BY SK is already running, please close it and try again.");
     }
 
     Ok(())
@@ -54,7 +56,7 @@ pub fn display_error(message: String) {
     let message = HSTRING::from(message);
 
     unsafe {
-        MessageBoxW(None, &message, w!("GoXLR Utility"), MB_OK | MB_ICONERROR);
+        MessageBoxW(None, &message, w!("GoXLR App - CUSTOM BY SK"), MB_OK | MB_ICONERROR);
     }
 }
 
@@ -173,7 +175,7 @@ fn official_closed_notification() {
     }
     let manager = ToastManager::new(ToastManager::POWERSHELL_AUM_ID);
     let mut toast = Toast::new();
-    toast.text1("GOXLR APP CUSTOM BY SK");
+    toast.text1("GoXLR App - CUSTOM BY SK");
     toast.text2("Ho chiuso l'app ufficiale TC-Helicon per evitare conflitti col GoXLR");
     toast.duration(ToastDuration::Short);
     let _ = manager.show(&toast);
@@ -183,7 +185,7 @@ fn throw_notification() {
     let manager = ToastManager::new(ToastManager::POWERSHELL_AUM_ID);
 
     let mut toast = Toast::new();
-    toast.text1("GoXLR Utility Daemon Terminated");
+    toast.text1("GoXLR App - CUSTOM BY SK closed");
     toast.text2("Please stop the official app before using the Utility");
     toast.audio(Audio::new(Sound::SMS));
     toast.duration(ToastDuration::Short);
@@ -193,7 +195,7 @@ fn throw_notification() {
 
 pub fn has_autostart() -> bool {
     if let Some(path) = &*STARTUP_PATH {
-        return path.join(AUTOSTART_FILENAME).exists();
+        return path.join(AUTOSTART_FILENAME).exists() || path.join(OLD_AUTOSTART_FILENAME).exists();
     }
 
     false
@@ -201,6 +203,7 @@ pub fn has_autostart() -> bool {
 
 pub fn remove_startup_link() -> Result<()> {
     if let Some(path) = &*STARTUP_PATH {
+        let _ = fs::remove_file(path.join(OLD_AUTOSTART_FILENAME));
         let file = path.join(AUTOSTART_FILENAME);
         if !file.exists() {
             debug!("Attempted to remove link on non-existent file");
@@ -215,6 +218,8 @@ pub fn remove_startup_link() -> Result<()> {
 
 pub fn create_startup_link() -> Result<()> {
     if let Some(path) = &*STARTUP_PATH {
+        // Replace a link left by an older version, which may point to an old install
+        let _ = fs::remove_file(path.join(OLD_AUTOSTART_FILENAME));
         let file = path.join(AUTOSTART_FILENAME);
         if file.exists() {
             // File already exists, we're done?
