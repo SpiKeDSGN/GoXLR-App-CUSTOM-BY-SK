@@ -3,11 +3,15 @@ Unicode True
 
 ; Before we start, lets define some variables..
 !define /ifndef PRODUCT_VERSION "0.0.0"
-!define PRODUCT_NAME "GoXLR Utility"
-!define PRODUCT_PUBLISHER "The GoXLR on Linux Team"
-!define PRODUCT_WEBSITE "https://github.com/goxlr-on-linux/goxlr-utility/"
+!define PRODUCT_NAME "GoXLR App - CUSTOM BY SK"
+!define PRODUCT_PUBLISHER "SK Design"
+!define PRODUCT_WEBSITE "https://github.com/SpiKeDSGN/goxlr-utility-studio"
 !define PRODUCT_UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT_NAME}"
-!define PRODUCT_REGKEY "Software\GoXLR Utility"
+!define PRODUCT_REGKEY "Software\GoXLR App - CUSTOM BY SK"
+; Keys and names used by older versions (GoXLR Utility), removed on install
+!define OLD_REGKEY "Software\GoXLR Utility"
+!define OLD_UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\GoXLR Utility"
+!define OLD_WINDOW "GoXLR Utility"
 
 ; Basic Modern User Interface 2 Setup..
 !include "MUI2.nsh"
@@ -16,6 +20,14 @@ Unicode True
 !include "x64.nsh"
 
 !define MUI_ABORTWARNING
+BrandingText "SK Design"
+
+; Testi in italiano
+!define MUI_WELCOMEPAGE_TITLE "Benvenuto in ${PRODUCT_NAME}"
+!define MUI_WELCOMEPAGE_TEXT "Questa procedura installerà ${PRODUCT_NAME} ${PRODUCT_VERSION} sul tuo computer.$\r$\n$\r$\nL'app per controllare GoXLR e GoXLR Mini: mixer, microfono, routing, profili, luci e Stream Deck.$\r$\n$\r$\nServe il driver TC-Helicon del GoXLR già installato.$\r$\n$\r$\nApp creata da SK Design."
+!define MUI_FINISHPAGE_TITLE "${PRODUCT_NAME} è installata"
+!define MUI_FINISHPAGE_TEXT "L'installazione è terminata.$\r$\n$\r$\nGrazie per aver scelto un'app di SK Design."
+!define MUI_FINISHPAGE_RUN_TEXT "Avvia ${PRODUCT_NAME}"
 !define MUI_ICON "../../daemon/resources/goxlr-utility.ico"
 !define MUI_UNICON "../../daemon/resources/goxlr-utility.ico"
 
@@ -28,9 +40,6 @@ Unicode True
 ; Display both the available licenses..
 !define MUI_LICENSEPAGE_RADIOBUTTONS
 !insertmacro MUI_PAGE_LICENSE "../../LICENSE"
-
-!define MUI_LICENSEPAGE_RADIOBUTTONS
-!insertmacro MUI_PAGE_LICENSE "../../LICENSE-3RD-PARTY"
 
 ; Ask where the installer is going to go..
 !define MUI_PAGE_CUSTOMFUNCTION_PRE CheckDirectory
@@ -46,7 +55,7 @@ Var StartMenuFolder ;Start menu folder
 ; Ask for any 'Extras' after we're finished..
 Page custom PerformActions PerformActionsLeave
 
-; The next step is handling if the GoXLR Utility is already running..
+; The next step is handling if the app is already running..
 Page custom IsUtilRunning
 
 ; Run the Install!
@@ -67,20 +76,22 @@ FunctionEnd
 !system 'mkdir "../Output/"'
 
 ; -- UI End
-Name "GOXLR APP CUSTOM BY SK ${PRODUCT_VERSION}"
-OutFile "../Output/goxlr-utility-${PRODUCT_VERSION}.exe"
-InstallDir "$PROGRAMFILES64\GoXLR Utility"
+Name "${PRODUCT_NAME}"
+Caption "${PRODUCT_NAME} ${PRODUCT_VERSION} - Installazione"
+UninstallCaption "${PRODUCT_NAME} - Disinstallazione"
+OutFile "../Output/GoXLR-App-CUSTOM-BY-SK-Setup-${PRODUCT_VERSION}.exe"
+InstallDir "$PROGRAMFILES64\${PRODUCT_NAME}"
 RequestExecutionLevel admin
 ShowInstDetails show
 ShowUnInstDetails show
 
-!insertmacro MUI_LANGUAGE "English"
+!insertmacro MUI_LANGUAGE "Italian"
 
 
 Function DoInit
 ${If} ${RunningX64}
 ${Else}
-    MessageBox MB_OK|MB_ICONSTOP  "The GoXLR Utility is only available on 64bit Systems"
+    MessageBox MB_OK|MB_ICONSTOP  "${PRODUCT_NAME} funziona solo su Windows a 64 bit."
     Abort
 ${EndIf}
 
@@ -108,12 +119,12 @@ DEFAULT_NOT_FOUND:
 
 ERROR_REG:
     # Registry Entry was missing and file not in default location, driver not installed.
-    MessageBox MB_OK|MB_ICONSTOP  "The GoXLR Driver was not found, please ensure it is installed."
+    MessageBox MB_OK|MB_ICONSTOP  "Driver del GoXLR non trovato. Installa prima il driver TC-Helicon del GoXLR."
     Goto END
 
 ERROR_DEFAULT:
     # Registry Entry found, file not present at registry location nor at default location
-    MessageBox MB_OK|MB_ICONSTOP  "Unable to locate the GoXLR Driver, there may be an issue with your installation."
+    MessageBox MB_OK|MB_ICONSTOP  "Impossibile trovare il driver del GoXLR: l'installazione del driver potrebbe essere danneggiata. Reinstalla il driver TC-Helicon e riprova."
     Abort
 
 END:
@@ -209,7 +220,7 @@ FunctionEnd
 
 Function PerformActions
     ReserveFile "post-install.ini"
-    !insertmacro MUI_HEADER_TEXT "Select Additional Tasks" "Which additional tasks should be performed?"
+    !insertmacro MUI_HEADER_TEXT "Opzioni" "Scegli come usare ${PRODUCT_NAME}."
 
     !insertmacro INSTALLOPTIONS_EXTRACT "post-install.ini"
 
@@ -232,11 +243,14 @@ Function PerformActionsLeave
 FunctionEnd
 
 Function IsUtilRunning
-; The util spawns a window we can look for..
-FindWindow $0 "GoXLR Utility"
+; The app spawns a window we can look for (old versions used another name)..
+FindWindow $0 "${PRODUCT_NAME}"
+StrCmp $0 0 0 RUNNING
+FindWindow $0 "${OLD_WINDOW}"
 StrCmp $0 0 STOP
+RUNNING:
     ReserveFile "running-warn.ini"
-    !insertmacro MUI_HEADER_TEXT "Preparing to Install" "Setup is preparing to install ${PRODUCT_NAME} on your computer."
+    !insertmacro MUI_HEADER_TEXT "Preparazione" "L'app è aperta: verrà chiusa per poterla aggiornare."
 
     !insertmacro INSTALLOPTIONS_EXTRACT "running-warn.ini"
     !insertmacro INSTALLOPTIONS_DISPLAY "running-warn.ini"
@@ -249,32 +263,31 @@ FunctionEnd
 
 Var count
 !macro StopUtility un
-Function ${un}StopUtility
-DetailPrint "Checking for GoXLR Utility.."
-
-FindWindow $0 "GoXLR Utility"
+Function ${un}StopWindow
+; $1 = window name. Ask the app to close, wait up to 5 seconds, then force it.
+FindWindow $0 "$1"
 StrCmp $0 0 END
-DetailPrint "GoXLR Utility Found, attempting to stop.."
-
-; Util is running, send it a WM_CLOSE signal..
+DetailPrint "Chiusura di $1.."
 SendMessage $0 ${WM_CLOSE} 0 0
 StrCpy $count 0
-
 LOOP:
-FindWindow $0 "GoXLR Utility"
+FindWindow $0 "$1"
 StrCmp $0 0 ENDSLEEP
 Sleep 100
 IntOp $count $count + 1
 StrCmp $count 50 0 LOOP
-
-DetailPrint "Graceful Stop failed, forcing Shutdown"
-; If we get here, the Util hasn't closed after 5 seconds..
+DetailPrint "Chiusura forzata.."
 nsExec::Exec "TaskKill /F /IM goxlr-daemon.exe"
-
 ENDSLEEP:
 Sleep 500
-
 END:
+FunctionEnd
+
+Function ${un}StopUtility
+StrCpy $1 "${PRODUCT_NAME}"
+Call ${un}StopWindow
+StrCpy $1 "${OLD_WINDOW}"
+Call ${un}StopWindow
 FunctionEnd
 !macroend
 
@@ -288,7 +301,7 @@ Function CleanOldInstaller
     ${If} ${Errors}
         Goto END
     ${EndIf}
-    DetailPrint "Uninstalling Previous InnoSetup install.."
+    DetailPrint "Rimozione di una vecchia installazione.."
     Exec $0
 
     ; Wait for the uninstall key to go away..
@@ -306,8 +319,33 @@ Function CleanOldInstaller
     END:
 FunctionEnd
 
+Function CleanOldUtility
+    ; Older versions of this app were installed as "GoXLR Utility": remove that install
+    ; (files, shortcuts, uninstall entry), so only one app is left on the PC.
+    ClearErrors
+    ReadRegStr $0 HKLM64 "${OLD_REGKEY}" "InstallPath"
+    ${If} ${Errors}
+        Goto END
+    ${EndIf}
+    StrCmp $0 "$INSTDIR" KEYS
+    IfFileExists "$0\goxlr-daemon.exe" 0 KEYS
+        DetailPrint "Rimozione della versione precedente ($0).."
+        RMDir /r "$0"
+    KEYS:
+    ReadRegStr $1 HKLM64 "${OLD_REGKEY}" "StartMenu"
+    SetShellVarContext all
+    StrCmp $1 "" +2
+        RMDir /r "$SMPROGRAMS\$1"
+    SetShellVarContext current
+    Delete "$SMPROGRAMS\Startup\GoXLR Utility.lnk"
+    DeleteRegKey HKLM64 "${OLD_UNINST_KEY}"
+    DeleteRegKey HKLM64 "${OLD_REGKEY}"
+    END:
+    ClearErrors
+FunctionEnd
+
 Function InstallWebView
-    DetailPrint "Installing Edge Webview"
+    DetailPrint "Installazione di Microsoft Edge WebView2.."
     SetOutPath "$TEMP"
 
 	Delete "$TEMP\MicrosoftEdgeWebview2Setup.exe"
@@ -315,7 +353,7 @@ Function InstallWebView
 
 	ExecWait "$TEMP\MicrosoftEdgeWebview2Setup.exe /silent /install" $1
 	${IfNot} $1 == 0
-		DetailPrint "Failed to install WebView Runtime, continuing without."
+		DetailPrint "WebView2 non installato, si continua senza."
 	${EndIf}
 
 	Delete "$TEMP\MicrosoftEdgeWebview2Setup.exe"
@@ -323,7 +361,7 @@ Function InstallWebView
 FunctionEnd
 
 Function InstallVCRuntime
-    DetailPrint "Installing VC Runtime.."
+    DetailPrint "Installazione di Microsoft Visual C++ Runtime.."
     SetOutPath "$TEMP"
 
 	Delete "$TEMP\vc_redist.exe"
@@ -331,7 +369,7 @@ Function InstallVCRuntime
 
 	ExecWait "$TEMP\vc_redist.exe /silent /install /norestart" $1
 	${IfNot} $1 == 0
-		DetailPrint "Failed to install VC Runtime, continuing without."
+		DetailPrint "Visual C++ Runtime non installato, si continua senza."
 	${EndIf}
 
 	Delete "$TEMP\vc_redist.exe"
@@ -341,6 +379,7 @@ FunctionEnd
 Section "MainSection" SEC01
     Call StopUtility
     Call CleanOldInstaller
+    Call CleanOldUtility
 
     ; Make sure the Visual C++ Runtime is installed (TODO: Only on first install)
     Call InstallVCRuntime
@@ -369,20 +408,22 @@ Section "MainSection" SEC01
 
     SetShellVarContext all
     CreateDirectory "$SMPROGRAMS\$StartMenuFolder"
-    ; Studio edition: branded shortcut (the old one is removed)
     Delete "$SMPROGRAMS\$StartMenuFolder\GoXLR Utility.lnk"
-    CreateShortCut "$SMPROGRAMS\$StartMenuFolder\GoXLR App - CUSTOM BY SK.lnk" "$INSTDIR\goxlr-launcher.exe"
+    CreateShortCut "$SMPROGRAMS\$StartMenuFolder\${PRODUCT_NAME}.lnk" "$INSTDIR\goxlr-launcher.exe"
+    CreateShortCut "$DESKTOP\${PRODUCT_NAME}.lnk" "$INSTDIR\goxlr-launcher.exe"
 
     StrCmp $AUTO_START 0 AUTO_START_OFF
         ; Switch to Current User..
         SetShellVarContext current
-        CreateShortCut "$SMPROGRAMS\Startup\GoXLR Utility.lnk" "$INSTDIR\goxlr-daemon.exe"
+        Delete "$SMPROGRAMS\Startup\GoXLR Utility.lnk"
+        CreateShortCut "$SMPROGRAMS\Startup\${PRODUCT_NAME}.lnk" "$INSTDIR\goxlr-daemon.exe"
         Goto POST_AUTO_START
 
     AUTO_START_OFF:
         ; Switch to Current User..
         SetShellVarContext current
         Delete "$SMPROGRAMS\Startup\GoXLR Utility.lnk"
+        Delete "$SMPROGRAMS\Startup\${PRODUCT_NAME}.lnk"
 
     POST_AUTO_START:
         StrCmp $USE_APP 0 REMOVE_APP
@@ -412,11 +453,11 @@ SectionEnd
 
 Function un.onUninstSuccess
   HideWindow
-  MessageBox MB_ICONINFORMATION|MB_OK "$(^Name) was successfully removed from your computer."
+  MessageBox MB_ICONINFORMATION|MB_OK "$(^Name) è stata rimossa dal computer."
 FunctionEnd
 
 Function un.onInit
-  MessageBox MB_ICONQUESTION|MB_YESNO|MB_DEFBUTTON2 "Are you sure you want to completely remove $(^Name) and all of its components?" IDYES +2
+  MessageBox MB_ICONQUESTION|MB_YESNO|MB_DEFBUTTON2 "Vuoi davvero rimuovere $(^Name)?" IDYES +2
   Abort
 FunctionEnd
 
@@ -430,8 +471,12 @@ Section Uninstall
   SetShellVarContext all
   RMDir /r "$SMPROGRAMS\$StartMenuPath"
 
+  SetShellVarContext all
+  Delete "$DESKTOP\${PRODUCT_NAME}.lnk"
+
   SetShellVarContext current
   Delete "$SMPROGRAMS\Startup\GoXLR Utility.lnk"
+  Delete "$SMPROGRAMS\Startup\${PRODUCT_NAME}.lnk"
 
   DeleteRegKey HKLM64 "${PRODUCT_UNINST_KEY}"
   DeleteRegKey HKLM64 "${PRODUCT_REGKEY}"
