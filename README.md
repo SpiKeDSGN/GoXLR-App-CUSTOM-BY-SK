@@ -1,3 +1,5 @@
+![GoXLR App - CUSTOM BY SK](.github/sk-banner.png)
+
 # GoXLR App - CUSTOM BY SK
 
 App per Windows per controllare **GoXLR** e **GoXLR Mini**, creata da **SK Design**.

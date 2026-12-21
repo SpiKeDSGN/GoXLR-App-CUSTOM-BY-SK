@@ -22,7 +22,7 @@ edition = "2024"
 authors = ["Nathan Adams <dinnerbone@dinnerbone.com>", "Craig McLure <craig@mclure.net>", "Lars Mühlbauer <lm41@dismail.de>"]
 license = "MIT"
 
-repository = "https://github.com/SpiKeDSGN/goxlr-utility-studio"
+repository = "https://github.com/SpiKeDSGN/GoXLR-App-CUSTOM-BY-SK"
 
 [workspace.dependencies]
 log = "0.4.28"
