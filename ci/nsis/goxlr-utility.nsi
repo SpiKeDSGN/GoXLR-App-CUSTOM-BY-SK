@@ -5,7 +5,7 @@ Unicode True
 !define /ifndef PRODUCT_VERSION "0.0.0"
 !define PRODUCT_NAME "GoXLR App - CUSTOM BY SK"
 !define PRODUCT_PUBLISHER "SK Design"
-!define PRODUCT_WEBSITE "https://github.com/SpiKeDSGN/goxlr-utility-studio"
+!define PRODUCT_WEBSITE "https://github.com/SpiKeDSGN/GoXLR-App-CUSTOM-BY-SK"
 !define PRODUCT_UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT_NAME}"
 !define PRODUCT_REGKEY "Software\GoXLR App - CUSTOM BY SK"
 ; Keys and names used by older versions (GoXLR Utility), removed on install
